@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Clock, DotsSixVertical, HandWaving, Smiley, Trash, Circle, CheckCircle } from "@phosphor-icons/react";
 import { findOrCreateTask, toggleReaction, setBlockerResolved } from "@/lib/actions";
 import { COL_META, type BoardCard } from "@/lib/board";
+import { carriedLabel } from "@/lib/checkin";
 import { startDrag, justDragged } from "@/lib/dnd";
 import { ageInDays, tasksForProject } from "@/lib/queries";
 import { dayMonth } from "@/lib/sprint";
@@ -31,6 +32,7 @@ export function Card({ card }: { card: BoardCard }) {
   const task = db.tasks[u.task_id];
   const mine = u.person_id === me;
   const blocked = card.col === "blocked";
+  const dropped = u.type === "planned" && u.status === "dropped";
   const help = u.help_from_person_id ? db.people[u.help_from_person_id]?.name : u.help_from_text;
   const reactions = new Map<string, string[]>();
   for (const r of Object.values(db.reactions))
@@ -42,7 +44,7 @@ export function Card({ card }: { card: BoardCard }) {
 
   return (
     <article
-      className={cx("card", blocked && "blocked", u.resolved && "resolved", open && "is-open", fresh && "is-new", arrived && "is-arrived", history && "readonly")}
+      className={cx("card", blocked && "blocked", u.resolved && "resolved", dropped && "dropped", open && "is-open", fresh && "is-new", arrived && "is-arrived", history && "readonly")}
       data-card={u.id}
       tabIndex={0}
       aria-label={`${person?.name}: ${u.text || task?.title}. ${project?.name}. ${COL_META[card.col].label}. Press Enter to open.`}
@@ -74,6 +76,8 @@ export function Card({ card }: { card: BoardCard }) {
           <div className="row-who">
             <b>{firstName(person?.name)}</b>
             {u.size && <span className="row-size"><SizeDots size={u.size} /></span>}
+            {u.type === "planned" && u.carry_count > 0 && !dropped && <span className="chip-carry">{carriedLabel(u.carry_count)}</span>}
+            {dropped && <span className="chip-carry quiet">Not needed</span>}
             {!history && (
               <button type="button" className="rx-add" aria-label="Add reaction" aria-expanded={picking} onClick={() => setPicking(!picking)}>
                 <Smiley />

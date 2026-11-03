@@ -28,12 +28,13 @@ export type BoardCard = {
 /**
  * Cards for sprint n. Nothing from earlier weeks is brought over except
  * blockers nobody has resolved yet, which stay visible until someone does.
+ * (The Tuesday check-in copies last week's Doing cards forward itself.)
+ * Plans marked not needed stay, faded, so the week's history is complete.
  */
 export function boardCards(db: DB, n: number): BoardCard[] {
   const out: BoardCard[] = [];
   for (const u of Object.values(db.updates)) {
     if (u.sprint_number === n) {
-      if (u.type === "planned" && u.status === "dropped") continue;
       out.push({ u, col: COL_OF[u.type], older: false });
     } else if (u.sprint_number < n && u.type === "blocker" && !u.resolved) {
       out.push({ u, col: "blocked", older: true });

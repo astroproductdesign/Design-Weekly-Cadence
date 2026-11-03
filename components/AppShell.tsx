@@ -6,6 +6,7 @@ import { currentSprintNumber, dayMs, sprintRangeLabel, todayKL, weekLabel } from
 import { initStore, useStore } from "@/lib/store";
 import { setUI, useUI } from "@/lib/ui-store";
 import { ImageViewer } from "./Images";
+import { CheckIn } from "./board/CheckIn";
 import { MeMenu } from "./MeMenu";
 import { Settings } from "./Settings";
 import { Toaster } from "./Toaster";
@@ -147,6 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
       {children}
+      <CheckIn />
       {settingsOpen && canManage && <Settings />}
       <ImageViewer />
       <Toaster />
