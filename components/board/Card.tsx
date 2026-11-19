@@ -8,7 +8,7 @@ import { carriedLabel } from "@/lib/checkin";
 import { startDrag, justDragged } from "@/lib/dnd";
 import { ageInDays, tasksForProject } from "@/lib/queries";
 import { dayMonth } from "@/lib/sprint";
-import { deleteRow, patchRow, restoreRow, useStore } from "@/lib/store";
+import { deleteRow, patchRow, restoreRow, retryUnsaved, useStore } from "@/lib/store";
 import { setUI, useUI } from "@/lib/ui-store";
 import { Combobox, DatePicker } from "../fields";
 import { ImageRow, ImageStrip, useImages } from "../Images";
@@ -25,6 +25,8 @@ export function Card({ card }: { card: BoardCard }) {
   const open = useUI((s) => s.open === card.u.id);
   const fresh = useUI((s) => s.fresh === card.u.id);
   const arrived = useUI((s) => !!s.arrived[card.u.id]);
+  // This card was added here but the save didn't go through.
+  const unsaved = useStore((s) => s.unsaved[card.u.id]);
   const [picking, setPicking] = useState(false);
   const u = card.u;
   const project = db.projects[u.project_id];
@@ -78,6 +80,14 @@ export function Card({ card }: { card: BoardCard }) {
             {u.size && <span className="row-size"><SizeDots size={u.size} /></span>}
             {u.type === "planned" && u.carry_count > 0 && !dropped && <span className="chip-carry">{carriedLabel(u.carry_count)}</span>}
             {dropped && <span className="chip-carry quiet">Not needed</span>}
+            {unsaved && (
+              <span className="chip-unsaved" title={`Only on this screen so far. ${unsaved.error}`}>
+                Not saved ·{" "}
+                <button type="button" onClick={() => retryUnsaved(u.id)}>
+                  Retry
+                </button>
+              </span>
+            )}
             {!history && (
               <button type="button" className="rx-add" aria-label="Add reaction" aria-expanded={picking} onClick={() => setPicking(!picking)}>
                 <Smiley />

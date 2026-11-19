@@ -627,7 +627,7 @@ textarea.field:focus { padding: 7px 9px; }
 .present-dot { width: 14px; height: 14px; border-radius: 5px; background: var(--pc, var(--p-neutral)); flex: none; }
 .present .sub-head .dot { width: 10px; height: 10px; }
 .present-add.present-date { display: block; padding: 0; background: none; border: 0; box-shadow: none; border-radius: 0; bottom: 80px; width: min(520px, calc(100% - 32px)); z-index: 5; }
-.present-date .date-form { margin: 0; box-shadow: var(--sh-4); }
+.present-date .date-form, .present-date .action-edit { margin: 0; box-shadow: var(--sh-4); }
 .present-top .btn kbd, .page-actions .btn kbd { margin-left: 2px; }
 .present-add { position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--sh-4); border: 1px solid var(--line); animation: pop-c 0.24s var(--ease-settle); }
 @keyframes pop-c { from { transform: translateX(-50%) scale(0.94); opacity: 0; } }
@@ -841,6 +841,8 @@ textarea.field:focus { padding: 7px 9px; }
    as a stack (swipe or tap), and the new week's board fills in behind. */
 .chip-carry { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--warn-bg); color: var(--warn-ink); white-space: nowrap; }
 .chip-carry.quiet { background: var(--sunken); color: var(--muted); }
+.chip-unsaved { display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--danger-bg); color: var(--danger-ink); white-space: nowrap; }
+.chip-unsaved button { font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .card.dropped .card-text, .card.dropped .row-main > .av, .card.dropped .strip { opacity: 0.45; }
 .ci-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(8, 8, 8, 0.55); backdrop-filter: blur(2px); display: grid; place-items: center; overflow-y: auto; padding: max(16px, env(safe-area-inset-top, 0px)) 12px calc(52px + env(safe-area-inset-bottom, 0px)); animation: fade 0.2s ease both; }
 .ci { width: min(460px, 100%); display: grid; gap: 14px; outline: none; }

@@ -15,7 +15,7 @@ import { RichText } from "../RichText";
 import { Avatar, ColIcon, DueChip, firstName, Logo, pc, SizeDots } from "../ui";
 import { MultiSelect } from "../fields";
 import { EMOJI } from "./Card";
-import { ActionItems, AgendaItem, DateForm } from "./Side";
+import { ActionEdit, ActionItems, AgendaItem, DateForm } from "./Side";
 import { useBoard } from "./useBoard";
 
 /** Emoji reactions on a line, big enough to read from across the room. Anyone can add or remove theirs. */
@@ -127,15 +127,23 @@ export function Present() {
   const [i, setI] = useState(0);
   const [adding, setAdding] = useState(false);
   const [addingDate, setAddingDate] = useState(false);
+  // An existing date or action item open for editing in the bottom bar.
+  const [editing, setEditing] = useState<{ kind: "date" | "action"; id: string } | null>(null);
   const [text, setText] = useState("");
   const [owners, setOwners] = useState<string[]>(me ? [me] : []);
   // Esc closes an open pop-up first; only with none open does it leave Present.
   const popup = useRef(false);
   useEffect(() => {
-    popup.current = adding || addingDate;
-  }, [adding, addingDate]);
+    popup.current = adding || addingDate || !!editing;
+  }, [adding, addingDate, editing]);
   const idx = Math.min(i, slides.length - 1);
   const s = slides[idx];
+
+  const edit = (kind: "date" | "action", id: string) => {
+    setAdding(false);
+    setAddingDate(false);
+    setEditing({ kind, id });
+  };
 
   const go = (d: number) => {
     setI((x) => Math.max(0, Math.min(slides.length - 1, x + d)));
@@ -154,6 +162,7 @@ export function Present() {
           e.preventDefault();
           setAdding(false);
           setAddingDate(false);
+          setEditing(null);
         } else if (!inField) setUI({ present: false });
         return;
       }
@@ -166,10 +175,12 @@ export function Present() {
       } else if (e.key.toLowerCase() === "a" && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setAddingDate(false);
+        setEditing(null);
         setAdding(true);
       } else if (e.key.toLowerCase() === "d" && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setAdding(false);
+        setEditing(null);
         setAddingDate(true);
       }
     };
@@ -220,7 +231,7 @@ export function Present() {
                 </h1>
                 <div className="panel" style={{ padding: 8 }}>
               {importantItems(db, n).map((d) => (
-                    <AgendaItem key={d.id} d={d} big />
+                    <AgendaItem key={d.id} d={d} big onEdit={() => edit("date", d.id)} />
                   ))}
                   {importantItems(db, n).length === 0 && <p className="panel-empty">Nothing coming up.</p>}
                 </div>
@@ -229,7 +240,7 @@ export function Present() {
                 <h1>
                   <Logo icon={ListChecks} size={52} /> Action items
                 </h1>
-                <ActionItems big />
+                <ActionItems big onEdit={(a) => edit("action", a.id)} />
               </section>
             </div>
           </>
@@ -311,6 +322,16 @@ export function Present() {
         )}
       </div>
 
+      {editing && (editing.kind === "date" ? db.important_dates[editing.id] : db.action_items[editing.id]) && (
+        <div className="present-add present-date" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setEditing(null))}>
+          {editing.kind === "date" ? (
+            <DateForm key={editing.id} d={db.important_dates[editing.id]} onDone={() => setEditing(null)} />
+          ) : (
+            <ActionEdit key={editing.id} a={db.action_items[editing.id]} onDone={() => setEditing(null)} />
+          )}
+        </div>
+      )}
+
       {addingDate && (
         <div className="present-add present-date" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setAddingDate(false))}>
           <DateForm onDone={() => setAddingDate(false)} />
@@ -377,7 +398,7 @@ export function Present() {
           <CaretRight />
         </button>
       </div>
-      <div className="keys">← → move · A add action item · D important dates · Esc close</div>
+      <div className="keys">← → move · A add action item · D important dates · click one to edit · Esc close</div>
     </div>
   );
 }

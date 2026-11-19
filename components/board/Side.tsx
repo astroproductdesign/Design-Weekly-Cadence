@@ -72,7 +72,8 @@ function SideRail() {
   );
 }
 
-export function AgendaItem({ d, big }: { d: ImportantDate; big?: boolean }) {
+/** `big` is the Present version; there a click calls `onEdit` (if given) instead of opening the panel's form. */
+export function AgendaItem({ d, big, onEdit }: { d: ImportantDate; big?: boolean; onEdit?: () => void }) {
   const { db } = useBoard();
   const p = d.project_id ? db.projects[d.project_id] : null;
   const parent = p?.parent_id ? db.projects[p.parent_id] : null;
@@ -85,8 +86,8 @@ export function AgendaItem({ d, big }: { d: ImportantDate; big?: boolean }) {
       type="button"
       className={cx("agenda-item", urgent && "urgent")}
       style={pc(p?.color ?? parent?.color)}
-      onClick={() => !big && setUI({ dateForm: d.id })}
-      aria-label={big ? d.title : `Edit ${d.title}`}
+      onClick={() => (big ? onEdit?.() : setUI({ dateForm: d.id }))}
+      aria-label={big && !onEdit ? d.title : `Edit ${d.title}`}
     >
       {dd ? (
         <span className="cal">
@@ -276,7 +277,7 @@ function Blockers() {
   );
 }
 
-function ActionEdit({ a, onDone }: { a: ActionItem; onDone: () => void }) {
+export function ActionEdit({ a, onDone }: { a: ActionItem; onDone: () => void }) {
   const { db, me } = useBoard();
   const [text, setText] = useState(a.text);
   const [owners, setOwners] = useState<string[]>(a.owner_ids);
@@ -324,7 +325,8 @@ function ActionEdit({ a, onDone }: { a: ActionItem; onDone: () => void }) {
   );
 }
 
-export function ActionItems({ big }: { big?: boolean }) {
+/** `big` is the Present version; there the edit button calls `onEdit` (if given) instead of editing in place. */
+export function ActionItems({ big, onEdit }: { big?: boolean; onEdit?: (a: ActionItem) => void }) {
   const { db, me, n, history } = useBoard();
   const [text, setText] = useState("");
   const [owner, setOwner] = useState<string[]>(me ? [me] : []);
@@ -367,8 +369,8 @@ export function ActionItems({ big }: { big?: boolean }) {
           {a.sprint_number < n && !a.done && <span className="meta">from {weekLabel(a.sprint_number)}</span>}
         </div>
       </div>
-      {!history && !big && (
-        <button type="button" className="icon-btn sm row-edit" aria-label={`Edit “${a.text}”`} title="Edit or remove" onClick={() => setEditing(a.id)}>
+      {!history && (!big || onEdit) && (
+        <button type="button" className="icon-btn sm row-edit" aria-label={`Edit “${a.text}”`} title="Edit or remove" onClick={() => (big ? onEdit?.(a) : setEditing(a.id))}>
           <PencilSimple />
         </button>
       )}

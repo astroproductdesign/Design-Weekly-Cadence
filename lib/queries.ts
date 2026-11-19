@@ -131,24 +131,24 @@ export function actionItemsForSprint(db: DB, n: number): ActionItem[] {
     .sort((a, b) => Number(a.done) - Number(b.done) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
 }
 
-/** Important dates from `from` for the next `days` days; urgent ones always show. */
+/** Important dates from `from` for the next `days` days (Infinity = all of them); urgent ones always show. */
 export function upcomingDates(db: DB, from: string, days = 28): ImportantDate[] {
-  const until = addDays(from, days);
+  const until = Number.isFinite(days) ? addDays(from, days) : null;
   return Object.values(db.important_dates)
-    .filter((d): d is ImportantDate & { date: string } => !!d.date && d.date >= from && (d.date <= until || d.priority === "urgent"))
+    .filter((d): d is ImportantDate & { date: string } => !!d.date && d.date >= from && (!until || d.date <= until || d.priority === "urgent"))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /**
- * Everything for the Important dates/info panel in week n: dates still ahead
- * (they drop off once passed), then the undated notes written for this week
- * only. Notes are not carried into the next week.
+ * Everything for the Important dates/info panel in week n: every date still
+ * ahead, however far off (they drop off once passed), then the undated notes
+ * written for this week only. Notes are not carried into the next week.
  */
 export function importantItems(db: DB, n: number): ImportantDate[] {
   const notes = Object.values(db.important_dates)
     .filter((d) => !d.date && d.sprint_number === n)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  return [...upcomingDates(db, datesWindowStart(n)), ...notes];
+  return [...upcomingDates(db, datesWindowStart(n), Infinity), ...notes];
 }
 
 /** The window the This Week strip starts from: today for the live sprint, else the sprint's meeting day. */

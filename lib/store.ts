@@ -29,6 +29,8 @@ type State = {
   saveError: string | null;
   /** Live link to everyone else's changes. */
   connection: "connecting" | "live" | "offline";
+  /** New cards and tasks whose save failed: kept on screen with a Retry instead of vanishing on the next reload. */
+  unsaved: Record<string, { table: "updates" | "tasks"; error: string }>;
 };
 
 let backend: Backend | null = null;
@@ -47,6 +49,7 @@ export const useStore = create<State>(() => ({
   lastSavedAt: null,
   saveError: null,
   connection: "connecting",
+  unsaved: {},
 }));
 
 const set = useStore.setState;
@@ -76,6 +79,8 @@ type Stamped = { id: string; updated_at?: string; updated_by?: string | null };
 function applyRemote(change: Change) {
   const id = change.type === "upsert" ? (change.row as Stamped).id : change.id;
   if (pending.has(key(change.table, id))) return;
+  // It's on the server after all (or gone): nothing left to retry.
+  if (get().unsaved[id]) forgetUnsaved(id);
   const local = get().db[change.table][id] as Stamped | undefined;
   if (change.type === "upsert") {
     const row = change.row as Stamped;
@@ -111,7 +116,8 @@ async function resync() {
   try {
     const fresh = await backend.loadAll();
     const local = get().db;
-    for (const k of pending.keys()) {
+    const keep = [...pending.keys(), ...Object.entries(get().unsaved).map(([id, u]) => key(u.table, id))];
+    for (const k of keep) {
       const [table, id] = k.split(":") as [TableName, string];
       const rows = fresh[table] as Record<string, unknown>;
       const mine = (local[table] as Record<string, unknown>)[id];
@@ -243,7 +249,19 @@ export function setViewSprint(n: number | null) {
 
 // Writes ---------------------------------------------------------------------
 
-async function track(table: TableName, id: string, work: () => Promise<void>) {
+// The latest save for each row. Saves to one row go out in order, and a card
+// waits for its task: a card sent before its brand-new task has landed is
+// refused by the database (the task doesn't exist yet), which used to make
+// freshly added cards vanish a moment later.
+const inflight = new Map<string, Promise<void>>();
+
+/** Rows that must be saved before this one. */
+function needs(table: TableName, row: object): string[] {
+  const taskId = table === "updates" ? (row as { task_id?: string }).task_id : undefined;
+  return taskId ? [key("tasks", taskId)] : [];
+}
+
+async function track(table: TableName, id: string, work: () => Promise<void>, opts: { after?: string[]; insert?: boolean } = {}) {
   const k = key(table, id);
   pending.set(k, (pending.get(k) ?? 0) + 1);
   set((s) => ({ pendingWrites: s.pendingWrites + 1, saveError: null }));
@@ -252,19 +270,48 @@ async function track(table: TableName, id: string, work: () => Promise<void>) {
     if (left > 0) pending.set(k, left);
     else pending.delete(k);
   };
-  try {
+  const before = [k, ...(opts.after ?? [])].map((x) => inflight.get(x)).filter((p): p is Promise<void> => !!p);
+  const run = (async () => {
+    // A failed earlier save doesn't hold this one back; this one reports its own outcome.
+    await Promise.all(before.map((p) => p.catch(() => {})));
     await work();
+  })();
+  inflight.set(k, run);
+  try {
+    await run;
     done();
     set((s) => ({ pendingWrites: s.pendingWrites - 1, lastSavedAt: Date.now() }));
   } catch (e) {
     done();
-    set((s) => ({
-      pendingWrites: s.pendingWrites - 1,
-      saveError: e instanceof Error ? e.message : "Couldn't save",
-    }));
+    const error = e instanceof Error ? e.message : "Couldn't save";
+    set((s) => ({ pendingWrites: s.pendingWrites - 1, saveError: error }));
+    // A new card (or its task) stays on screen, marked, so nothing typed is lost.
+    if (opts.insert && (table === "updates" || table === "tasks")) set((s) => ({ unsaved: { ...s.unsaved, [id]: { table, error } } }));
     // Show what's really saved rather than a change that didn't stick.
     setTimeout(() => void resync(), 1500);
+  } finally {
+    if (inflight.get(k) === run) inflight.delete(k);
   }
+}
+
+function forgetUnsaved(id: string) {
+  set((s) => {
+    const rest = { ...s.unsaved };
+    delete rest[id];
+    return { unsaved: rest };
+  });
+}
+
+/** Try a failed new card again (its task first, if that didn't save either), as it is now on screen. */
+export function retryUnsaved(id: string) {
+  const entry = get().unsaved[id];
+  if (!entry) return;
+  const row = get().db[entry.table][id];
+  if (!row) return forgetUnsaved(id);
+  const taskId = entry.table === "updates" ? (row as Tables["updates"]).task_id : null;
+  if (taskId && get().unsaved[taskId]) retryUnsaved(taskId);
+  forgetUnsaved(id);
+  void track(entry.table, id, () => backend!.upsert(entry.table, row), { after: needs(entry.table, row), insert: true });
 }
 
 type NewRow<T extends TableName> = Omit<Tables[T], "created_at" | "updated_at" | "created_by" | "updated_by"> &
@@ -300,7 +347,7 @@ export function insertRow<T extends TableName>(table: T, row: NewRow<T>): Tables
       : { created_at: now, ...row }
   ) as Tables[T];
   applyChange({ table, type: "upsert", row: full });
-  void track(table, (full as { id: string }).id, () => backend!.upsert(table, full));
+  void track(table, (full as { id: string }).id, () => backend!.upsert(table, full), { after: needs(table, full), insert: true });
   return full;
 }
 
@@ -315,10 +362,11 @@ export function patchRow<T extends TableName>(table: T, id: string, patch: Parti
   applyChange({ table, type: "upsert", row: { ...existing, ...stamped } as Tables[T] });
   // Only the changed fields are sent, so two people editing different parts
   // of the same row don't overwrite each other.
-  void track(table, id, () => backend!.update(table, id, stamped));
+  void track(table, id, () => backend!.update(table, id, stamped), { after: needs(table, stamped) });
 }
 
 export function deleteRow(table: TableName, id: string) {
+  if (get().unsaved[id]) forgetUnsaved(id);
   applyChange({ table, type: "delete", id });
   void track(table, id, () => backend!.remove(table, id));
 }

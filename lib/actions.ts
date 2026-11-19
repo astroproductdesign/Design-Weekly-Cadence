@@ -1,6 +1,6 @@
 // Domain-level writes. Each returns an undo function where it makes sense.
 
-import { deleteRow, getCurrentPersonId, insertRow, newId, patchRow, useStore } from "./store";
+import { deleteRow, getCurrentPersonId, insertRow, newId, patchRow, stableId, useStore } from "./store";
 import type { Size, Update, UpdateType } from "./types";
 
 const db = () => useStore.getState().db;
@@ -15,7 +15,11 @@ export function findOrCreateTask(projectId: string, title: string): string {
     if (existing.archived) patchRow("tasks", existing.id, { archived: false });
     return existing.id;
   }
-  return insertRow("tasks", { id: newId(), project_id: projectId, title: clean, description: null, archived: false }).id;
+  // Same project + same name gives the same id on every device, so two people typing
+  // a new task name at the same moment land on one task instead of two duplicates.
+  const sameName = stableId("task", projectId, clean.toLowerCase());
+  const id = db().tasks[sameName] ? newId() : sameName;
+  return insertRow("tasks", { id, project_id: projectId, title: clean, description: null, archived: false }).id;
 }
 
 export function addUpdate(input: {
