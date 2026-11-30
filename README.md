@@ -91,6 +91,16 @@ Cards can carry up to 6 pictures: tap **+ Add** in the add-card form (or in a ca
 
 Keep an eye on size: every card loads for everyone, and each picture adds roughly 40 to 100 KB. If the board ever feels slow after months of picture cards, the fix is to move pictures to Supabase Storage.
 
+## Blocked / On hold
+
+The third column holds two kinds of card. **Blocked** means you're stuck and need a hand. **On hold** means the work is paused on purpose (waiting on a client, deprioritised and so on). Pick the kind with the switch at the top of the add-card form, or open a blocked card you own and press **Put on hold**.
+
+- On-hold cards stay on the board, week after week, until their owner moves them on: **Move to Doing**, **Move to Done** or **Mark resolved**. Dragging one into Doing or Done does the same.
+- Only real blockers count as alerts (the red counts, the Open blockers filter). The side panel lists both under **Open blockers / on hold**.
+- The Tuesday check-in ends by asking about your own on-hold cards and open blockers, and Present shows them on the **Blocked / On hold** slide.
+
+**One-time database step:** run `supabase/schema.sql` again in the Supabase SQL Editor (it adds the `on_hold`, `hold_reason` and `on_hold_at` columns). Until you do, blockers still save, but putting one on hold fails.
+
 ## Weekly Schedule (from the Notion leave calendar)
 
 The Overview's **Weekly Schedule** shows who's WFH, on leave, and what else is on, Monday to Friday of the week the board's week starts in. It reads the team's Notion leave calendar live (new entries show within about 3 minutes, or straight away on returning to the tab once a minute has passed) and adds KL public holidays from Google's public Malaysia holiday calendar. Needs secure sign-in to be on.

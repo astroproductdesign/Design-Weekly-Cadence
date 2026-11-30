@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Plus, X } from "@phosphor-icons/react";
+import { PauseCircle, Plus, Prohibit, X } from "@phosphor-icons/react";
 import { addUpdate, findOrCreateTask } from "@/lib/actions";
-import { COL_META, TYPE_OF, type Col } from "@/lib/board";
+import { COL_META, HOLD_PROMPT, HOLD_REASONS, TYPE_OF, type Col } from "@/lib/board";
 import { sprintDates } from "@/lib/sprint";
 import { activePeople, projectsInOrder, tasksForProject, usualProjectIds } from "@/lib/queries";
 import { setUI } from "@/lib/ui-store";
@@ -25,6 +25,10 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
   const [size, setSize] = useState<Size | null>(null);
   const [due, setDue] = useState("");
   const [help, setHelp] = useState("");
+  // Blocked column only: a blocker (needs a hand) or on hold (paused on purpose).
+  const [kind, setKind] = useState<"blocked" | "hold">("blocked");
+  const [reason, setReason] = useState<string>("Other");
+  const hold = col === "blocked" && kind === "hold";
   const [added, setAdded] = useState(0);
   const [images, setImages] = useState<string[]>([]);
   const imgs = useImages(images, setImages);
@@ -55,9 +59,10 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
       text: note,
       size,
       due: due || null,
-      helpFromPersonId: helpPerson,
-      helpFromText: help && !helpPerson ? help : null,
+      helpFromPersonId: hold ? null : helpPerson,
+      helpFromText: hold ? null : help && !helpPerson ? help : null,
       images,
+      holdReason: hold ? reason : null,
     });
     setUI({ fresh: u.id });
     setText("");
@@ -71,6 +76,16 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
 
   return (
     <form className="composer" onSubmit={submit} {...imgs.bind} onKeyDown={(e) => e.key === "Escape" && setUI({ composer: null })}>
+      {col === "blocked" && (
+        <div className="seg kind-seg" role="group" aria-label="Kind of card">
+          <button type="button" aria-pressed={kind === "blocked"} onClick={() => setKind("blocked")}>
+            <Prohibit /> Blocked
+          </button>
+          <button type="button" aria-pressed={kind === "hold"} onClick={() => setKind("hold")}>
+            <PauseCircle /> On hold
+          </button>
+        </div>
+      )}
       {!byProject && (
         <Select
           size="sm"
@@ -112,8 +127,8 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
         ref={ta}
         className="field"
         rows={4}
-        aria-label={COL_META[col].prompt}
-        placeholder={COL_META[col].prompt}
+        aria-label={hold ? HOLD_PROMPT : COL_META[col].prompt}
+        placeholder={hold ? HOLD_PROMPT : COL_META[col].prompt}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -121,10 +136,22 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
         }}
       />
       <ImageRow images={images} onChange={setImages} imgs={imgs} />
+      {hold && (
+        <div className="task-field">
+          <span className="label">Why it&apos;s on hold (optional)</span>
+          <div className="hold-reasons" role="group" aria-label="Why it's on hold">
+            {HOLD_REASONS.map((r) => (
+              <button key={r} type="button" className="c-chip-filter sm" aria-pressed={reason === r} onClick={() => setReason(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="composer-row">
         <Sizes value={size} onChange={setSize} />
         <DatePicker size="sm" near={n > current ? sprintDates(n).start_date : undefined} label="Due date (optional)" placeholder="Due date" value={due || null} onChange={(v) => setDue(v ?? "")} style={{ flex: "1 1 120px" }} />
-        {col === "blocked" && (
+        {col === "blocked" && !hold && (
           <Select
             size="sm"
             label="Need help from"

@@ -95,6 +95,10 @@ create table if not exists updates (
 );
 -- For databases created before cards could carry pictures (safe to run again).
 alter table updates add column if not exists images text[] not null default '{}';
+-- For databases created before blockers could be put on hold (safe to run again).
+alter table updates add column if not exists on_hold boolean not null default false;
+alter table updates add column if not exists hold_reason text;
+alter table updates add column if not exists on_hold_at timestamptz;
 create index if not exists updates_sprint_idx on updates (sprint_number);
 create index if not exists updates_person_idx on updates (person_id);
 

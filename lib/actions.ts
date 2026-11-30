@@ -33,6 +33,8 @@ export function addUpdate(input: {
   helpFromPersonId?: string | null;
   helpFromText?: string | null;
   images?: string[];
+  /** Blockers only: add it straight to On hold with this reason. */
+  holdReason?: string | null;
 }): Update {
   const me = getCurrentPersonId()!;
   return insertRow("updates", {
@@ -54,11 +56,24 @@ export function addUpdate(input: {
     carry_count: 0,
     // Only sent when there are pictures, so cards still save on a database that hasn't added the column yet.
     ...(input.images?.length ? { images: input.images } : {}),
+    // Same idea: hold fields only go up for on-hold cards.
+    ...(input.type === "blocker" && input.holdReason ? { on_hold: true, hold_reason: input.holdReason, on_hold_at: new Date().toISOString() } : {}),
   });
 }
 
 export function setBlockerResolved(u: Update, resolved: boolean) {
   patchRow("updates", u.id, { resolved, resolved_at: resolved ? new Date().toISOString() : null });
+}
+
+/** Pause a blocker (reason optional, defaults to "Other"), or take it off hold and back to blocked. Returns an undo. */
+export function setOnHold(u: Update, on: boolean, reason?: string): () => void {
+  const prev = { on_hold: u.on_hold ?? false, hold_reason: u.hold_reason ?? null, on_hold_at: u.on_hold_at ?? null };
+  patchRow("updates", u.id, on ? { on_hold: true, hold_reason: reason ?? u.hold_reason ?? "Other", on_hold_at: u.on_hold ? u.on_hold_at : new Date().toISOString() } : { on_hold: false, hold_reason: null, on_hold_at: null });
+  return () => patchRow("updates", u.id, prev);
+}
+
+export function setHoldReason(u: Update, reason: string) {
+  patchRow("updates", u.id, { hold_reason: reason });
 }
 
 export function toggleReaction(targetType: "update" | "date", targetId: string, emoji: string) {

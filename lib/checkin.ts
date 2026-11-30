@@ -77,5 +77,29 @@ export function answerCard(db: DB, u: Update, answer: Answer, into: number) {
   });
 }
 
+/** Your open blockers and on-hold cards as of week `into` (raised then or still open from before): blockers first. */
+export function reviewCards(db: DB, me: string, into: number): Update[] {
+  return Object.values(db.updates)
+    .filter((u) => u.person_id === me && u.type === "blocker" && !u.resolved && u.sprint_number <= into)
+    .sort((a, b) => Number(!!a.on_hold) - Number(!!b.on_hold) || a.created_at.localeCompare(b.created_at));
+}
+
+/** Whether you've already been through this week's blocked / on-hold look (kept on this device only). */
+const seenKey = (me: string, week: number) => `ci-review:${me}:${week}`;
+export function reviewSeen(me: string, week: number): boolean {
+  try {
+    return localStorage.getItem(seenKey(me, week)) === "1";
+  } catch {
+    return false;
+  }
+}
+export function setReviewSeen(me: string, week: number) {
+  try {
+    localStorage.setItem(seenKey(me, week), "1");
+  } catch {
+    // Private windows: it simply asks again next time.
+  }
+}
+
 /** "From last week", "From 2 weeks ago" … for a card carried forward `count` times. */
 export const carriedLabel = (count: number) => (count <= 1 ? "From last week" : `From ${count} weeks ago`);

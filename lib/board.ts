@@ -2,6 +2,7 @@
 // Pure reads plus the writes behind drag and drop and the quick actions.
 
 import { findOrCreateTask } from "./actions";
+import { ageInDays, sprintOfTimestamp } from "./queries";
 import { dueState } from "./sprint";
 import { deleteRow, insertRow, patchRow, revertFields, stableId } from "./store";
 import type { DB, Update, UpdateType } from "./types";
@@ -12,8 +13,35 @@ export const COLS: Col[] = ["done", "doing", "blocked"];
 export const COL_META: Record<Col, { label: string; sub: string; prompt: string; empty: string }> = {
   done: { label: "Done", sub: "Last week", prompt: "What did you get done?", empty: "Nothing done yet" },
   doing: { label: "Doing", sub: "This week", prompt: "What are you working on?", empty: "Nothing planned yet" },
-  blocked: { label: "Blocked", sub: "Needs a hand", prompt: "What's in the way?", empty: "No blockers" },
+  blocked: { label: "Blocked / On hold", sub: "Stuck or paused", prompt: "What's in the way?", empty: "Nothing blocked or on hold" },
 };
+
+/** Why a card is on hold. Optional when pausing; defaults to the last one. */
+export const HOLD_REASONS = ["Waiting on client", "Waiting on another team", "Deprioritised", "Budget or approval", "Other"] as const;
+export const HOLD_PROMPT = "What's paused, and why?";
+
+/** A blocker paused on purpose (not resolved). */
+export const isOnHold = (u: Update) => u.type === "blocker" && !!u.on_hold && !u.resolved;
+/** A blocker someone is stuck on: needs a hand, not on hold, not resolved. */
+export const isOpenBlocker = (u: Update) => u.type === "blocker" && !u.on_hold && !u.resolved;
+
+/**
+ * Was this card on hold as of sprint n? Past weeks show it as blocked until the
+ * week it was put on hold (older rows without a timestamp count as always).
+ */
+export function onHoldIn(u: Update, n: number): boolean {
+  if (!isOnHold(u)) return false;
+  return !u.on_hold_at || sprintOfTimestamp(u.on_hold_at) <= n;
+}
+
+/** How long a card has been on hold: days for the first two weeks, then weeks. */
+export function holdAge(u: Update): string {
+  const d = ageInDays(u.on_hold_at ?? u.created_at);
+  return d >= 14 ? `${Math.floor(d / 7)}w` : `${d}d`;
+}
+
+/** Fields that take a card off hold. Only sent for cards that were on hold, so databases without the columns still save. */
+export const clearHold = (u: Update): Partial<Update> => (u.on_hold ? { on_hold: false, hold_reason: null, on_hold_at: null } : {});
 
 const COL_OF: Record<UpdateType, Col> = { done: "done", planned: "doing", blocker: "blocked" };
 export const TYPE_OF: Record<Col, UpdateType> = { done: "done", doing: "planned", blocked: "blocker" };
@@ -48,7 +76,8 @@ export type Flag = { id: string; label: string; test: (c: BoardCard) => boolean 
 export const FLAGS: Flag[] = [
   { id: "overdue", label: "Overdue", test: (c) => c.col !== "done" && !!c.u.due_date && dueState(c.u.due_date) === "overdue" },
   { id: "soon", label: "Due in 3 days", test: (c) => c.col !== "done" && !!c.u.due_date && dueState(c.u.due_date) === "soon" },
-  { id: "blocked", label: "Open blockers", test: (c) => c.col === "blocked" && !c.u.resolved },
+  { id: "blocked", label: "Open blockers", test: (c) => c.col === "blocked" && isOpenBlocker(c.u) },
+  { id: "hold", label: "On hold", test: (c) => c.col === "blocked" && isOnHold(c.u) },
 ];
 
 function stripAudit(u: Update) {
@@ -69,6 +98,9 @@ export function moveCard(db: DB, card: BoardCard, col: Col, projectId: string | 
   const taskId = taskOverride ?? (project === u.project_id ? u.task_id : findOrCreateTask(project, db.tasks[u.task_id]?.title ?? "Untitled"));
   const prev = { ...u };
   const moved: (keyof Update)[] = ["type", "project_id", "task_id", "status", "resolved", "resolved_at"];
+  // Leaving the Blocked / On hold column takes a card off hold.
+  const unhold = type !== "blocker" ? clearHold(u) : {};
+  if (u.on_hold) moved.push("on_hold", "hold_reason", "on_hold_at");
 
   if (!card.older) {
     patchRow("updates", u.id, {
@@ -78,6 +110,7 @@ export function moveCard(db: DB, card: BoardCard, col: Col, projectId: string | 
       status: type === "planned" ? (u.status && u.status !== "done" ? u.status : "in_progress") : null,
       resolved: type === "blocker" ? false : u.resolved,
       resolved_at: type === "blocker" ? null : u.resolved_at,
+      ...unhold,
     });
     return () => revertFields("updates", prev, moved);
   }
@@ -95,6 +128,7 @@ export function moveCard(db: DB, card: BoardCard, col: Col, projectId: string | 
     resolved: false,
     resolved_at: null,
     carried_from_id: u.id,
+    ...unhold,
   });
   return () => {
     deleteRow("updates", copy.id);
