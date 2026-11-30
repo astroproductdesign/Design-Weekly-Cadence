@@ -89,6 +89,12 @@ export type Update = Audit & {
   carry_count: number; // how many times this item has been carried over
   /** Pictures attached to the card, shrunk and stored inline as data URLs (up to 6). */
   images?: string[];
+  /** Blockers only: paused on purpose rather than stuck. Stays on the board until moved on or resolved. */
+  on_hold?: boolean;
+  /** Why it's on hold (one of HOLD_REASONS). */
+  hold_reason?: string | null;
+  /** When it was put on hold, so past weeks show it as blocked before then. */
+  on_hold_at?: string | null;
 };
 
 export type Priority = "normal" | "urgent";

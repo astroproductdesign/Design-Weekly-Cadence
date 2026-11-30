@@ -1,7 +1,7 @@
 "use client";
 
-import { CaretDown, Plus } from "@phosphor-icons/react";
-import { COL_META, COLS, type BoardCard, type Col } from "@/lib/board";
+import { CaretDown, PauseCircle, Plus } from "@phosphor-icons/react";
+import { COL_META, COLS, isOnHold, type BoardCard, type Col } from "@/lib/board";
 import type { Person, Project } from "@/lib/types";
 import { setUI, useUI } from "@/lib/ui-store";
 import { Avatar, ColIcon, cx, Logo, pc } from "../ui";
@@ -80,15 +80,24 @@ export function Cells({ lane, cards, canAdd }: { lane: string; cards: BoardCard[
 }
 
 export function Counts({ cards }: { cards: BoardCard[] }) {
-  const n = COLS.map((col) => cards.filter((c) => c.col === col).length);
+  // The red count is real blockers only; on-hold cards get their own grey count when there are any.
+  const held = cards.filter((c) => c.col === "blocked" && isOnHold(c.u)).length;
+  const n = COLS.map((col) => cards.filter((c) => c.col === col && !(col === "blocked" && isOnHold(c.u))).length);
+  const labels = { ...COL_META, blocked: { label: "Blocked" } };
   return (
-    <span className="lane-count tab" aria-label={COLS.map((col, i) => `${n[i]} ${COL_META[col].label}`).join(", ")}>
+    <span className="lane-count tab" aria-label={[...COLS.map((col, i) => `${n[i]} ${labels[col].label}`), ...(held ? [`${held} On hold`] : [])].join(", ")}>
       {COLS.map((col, i) => (
         <span key={col}>
           <ColIcon col={col} size={13} />
           {n[i]}
         </span>
       ))}
+      {held > 0 && (
+        <span title="On hold" style={{ color: "var(--muted)" }}>
+          <PauseCircle weight="fill" size={13} />
+          {held}
+        </span>
+      )}
     </span>
   );
 }

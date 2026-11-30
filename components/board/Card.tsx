@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, DotsSixVertical, HandWaving, Smiley, Trash, Circle, CheckCircle } from "@phosphor-icons/react";
-import { findOrCreateTask, toggleReaction, setBlockerResolved } from "@/lib/actions";
-import { COL_META, type BoardCard } from "@/lib/board";
+import { Clock, DotsSixVertical, HandWaving, Smiley, Trash, Circle, CheckCircle, PauseCircle } from "@phosphor-icons/react";
+import { findOrCreateTask, toggleReaction, setBlockerResolved, setHoldReason, setOnHold } from "@/lib/actions";
+import { COL_META, HOLD_REASONS, holdAge, onHoldIn, type BoardCard } from "@/lib/board";
 import { carriedLabel } from "@/lib/checkin";
 import { startDrag, justDragged } from "@/lib/dnd";
 import { ageInDays, tasksForProject } from "@/lib/queries";
@@ -14,13 +14,13 @@ import { Combobox, DatePicker } from "../fields";
 import { ImageRow, ImageStrip, useImages } from "../Images";
 import { RichText } from "../RichText";
 import { showToast } from "../Toaster";
-import { Avatar, cx, DueChip, firstName, SizeDots, Sizes } from "../ui";
+import { Avatar, ColIcon, cx, DueChip, firstName, SizeDots, Sizes } from "../ui";
 import { moveWithFeedback, useBoard } from "./useBoard";
 
 export const EMOJI = ["👍", "🎉", "👀", "🙌", "❤️", "🔥"];
 
 export function Card({ card }: { card: BoardCard }) {
-  const { db, me, history } = useBoard();
+  const { db, me, history, n } = useBoard();
   const group = useUI((s) => s.group);
   const open = useUI((s) => s.open === card.u.id);
   const fresh = useUI((s) => s.fresh === card.u.id);
@@ -34,6 +34,8 @@ export function Card({ card }: { card: BoardCard }) {
   const task = db.tasks[u.task_id];
   const mine = u.person_id === me;
   const blocked = card.col === "blocked";
+  // Paused on purpose: quiet grey instead of the red "needs a hand" treatment.
+  const held = blocked && onHoldIn(u, n);
   const dropped = u.type === "planned" && u.status === "dropped";
   const help = u.help_from_person_id ? db.people[u.help_from_person_id]?.name : u.help_from_text;
   const reactions = new Map<string, string[]>();
@@ -46,10 +48,10 @@ export function Card({ card }: { card: BoardCard }) {
 
   return (
     <article
-      className={cx("card", blocked && "blocked", u.resolved && "resolved", dropped && "dropped", open && "is-open", fresh && "is-new", arrived && "is-arrived", history && "readonly")}
+      className={cx("card", blocked && "blocked", held && "on-hold", u.resolved && "resolved", dropped && "dropped", open && "is-open", fresh && "is-new", arrived && "is-arrived", history && "readonly")}
       data-card={u.id}
       tabIndex={0}
-      aria-label={`${person?.name}: ${u.text || task?.title}. ${project?.name}. ${COL_META[card.col].label}. Press Enter to open.`}
+      aria-label={`${person?.name}: ${u.text || task?.title}. ${project?.name}. ${held ? "On hold" : COL_META[card.col].label}. Press Enter to open.`}
       onPointerDown={(e) => {
         if (history || open) return;
         startDrag(e, {
@@ -77,6 +79,7 @@ export function Card({ card }: { card: BoardCard }) {
         <div className="row-body">
           <div className="row-who">
             <b>{firstName(person?.name)}</b>
+            {held && <span className="chip-carry quiet">On hold</span>}
             {u.size && <span className="row-size"><SizeDots size={u.size} /></span>}
             {u.type === "planned" && u.carry_count > 0 && !dropped && <span className="chip-carry">{carriedLabel(u.carry_count)}</span>}
             {dropped && <span className="chip-carry quiet">Not needed</span>}
@@ -97,7 +100,12 @@ export function Card({ card }: { card: BoardCard }) {
           {/* The task name is the card's heading, so a row only shows its own words. */}
           {!editing && u.text && <div className="card-text"><RichText text={u.text} /></div>}
           {!editing && <ImageStrip images={u.images} />}
-          {blocked && help && !editing && (
+          {held && !editing && (
+            <div className="help hold">
+              <PauseCircle /> {u.hold_reason || "Other"}
+            </div>
+          )}
+          {blocked && !held && help && !editing && (
             <div className="help">
               <HandWaving /> Needs {help}
             </div>
@@ -105,9 +113,14 @@ export function Card({ card }: { card: BoardCard }) {
           {!editing && (u.due_date || (blocked && !u.resolved)) && (
             <div className="card-foot">
               <DueChip due={u.due_date} done={card.col === "done"} />
-              {blocked && !u.resolved && (
+              {blocked && !u.resolved && !held && (
                 <span className="pill pill-danger tab" title="Days open">
                   <Clock /> {ageInDays(u.created_at)}d
+                </span>
+              )}
+              {held && (
+                <span className="pill pill-muted tab" title={`On hold since ${dayMonth((u.on_hold_at ?? u.created_at).slice(0, 10))}`}>
+                  <PauseCircle /> {holdAge(u)}
                 </span>
               )}
             </div>
@@ -148,12 +161,12 @@ export function Card({ card }: { card: BoardCard }) {
           ))}
         </div>
       )}
-      {open && <Editor card={card} mine={mine} history={history} />}
+      {open && <Editor card={card} mine={mine} history={history} held={held} />}
     </article>
   );
 }
 
-function Editor({ card, mine, history }: { card: BoardCard; mine: boolean; history: boolean }) {
+function Editor({ card, mine, history, held }: { card: BoardCard; mine: boolean; history: boolean; held: boolean }) {
   const db = useStore((s) => s.db);
   const u = card.u;
   const shown = u.text || "";
@@ -211,12 +224,54 @@ function Editor({ card, mine, history }: { card: BoardCard; mine: boolean; histo
           <div className="editor-row">
             <Sizes value={u.size} onChange={(size) => patchRow("updates", u.id, { size })} />
             <DatePicker size="sm" label="Due date" placeholder="Due date" value={u.due_date} onChange={(due_date) => patchRow("updates", u.id, { due_date })} />
-            {card.col === "blocked" && (
+            {card.col === "blocked" && !held && (
               <button type="button" className="mini" onClick={() => setBlockerResolved(u, !u.resolved)}>
                 {u.resolved ? <CheckCircle weight="fill" /> : <Circle />} {u.resolved ? "Resolved" : "Mark resolved"}
               </button>
             )}
+            {card.col === "blocked" && !held && !u.resolved && (
+              <button
+                type="button"
+                className="mini"
+                onClick={() => {
+                  const undo = setOnHold(u, true);
+                  showToast("Put on hold", undo);
+                }}
+              >
+                <PauseCircle /> Put on hold
+              </button>
+            )}
           </div>
+          {held && (
+            <>
+              <div className="editor-field">
+                <span className="label">Why it&apos;s on hold</span>
+                <div className="hold-reasons" role="group" aria-label="Why it's on hold">
+                  {HOLD_REASONS.map((r) => (
+                    <button key={r} type="button" className="c-chip-filter sm" aria-pressed={(u.hold_reason || "Other") === r} onClick={() => setHoldReason(u, r)}>
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                {u.on_hold_at && <span className="meta">On hold since {dayMonth(u.on_hold_at.slice(0, 10))}</span>}
+              </div>
+              <div className="hold-acts">
+                <span className="label">Move it on when it&apos;s ready</span>
+                <div className="editor-row">
+                  <button type="button" className="mini" onClick={() => { commit(); setUI({ open: null }); moveWithFeedback(card, "doing", null); }}>
+                    <ColIcon col="doing" size={14} /> Move to Doing
+                  </button>
+                  <button type="button" className="mini" onClick={() => { commit(); setUI({ open: null }); moveWithFeedback(card, "done", null); }}>
+                    <ColIcon col="done" size={14} /> Move to Done
+                  </button>
+                  <button type="button" className="mini" onClick={() => { setBlockerResolved(u, true); setUI({ open: null }); showToast("Marked resolved", () => setBlockerResolved(u, false)); }}>
+                    <Circle /> Mark resolved
+                  </button>
+                </div>
+                <span className="meta">Or leave it here and it stays on hold.</span>
+              </div>
+            </>
+          )}
         </>
       ) : (
         <p className="meta">

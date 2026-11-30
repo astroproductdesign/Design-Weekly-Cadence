@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check } from "@phosphor-icons/react";
-import { answerCard, answerOf, checkinCards, CHECKIN_FROM, unanswered, type Answer } from "@/lib/checkin";
+import { Check, Circle, PauseCircle } from "@phosphor-icons/react";
+import { setBlockerResolved, setOnHold } from "@/lib/actions";
+import { holdAge, isOnHold, moveCard } from "@/lib/board";
+import { answerCard, answerOf, checkinCards, CHECKIN_FROM, reviewCards, reviewSeen, setReviewSeen, unanswered, type Answer } from "@/lib/checkin";
 import { confetti } from "@/lib/confetti";
 import { currentSprintNumber, sprintRangeLabel, weekLabel } from "@/lib/sprint";
 import { useStore } from "@/lib/store";
@@ -11,7 +13,8 @@ import { useUI } from "@/lib/ui-store";
 import { Blob } from "../Blob";
 import { ImageStrip } from "../Images";
 import { RichText } from "../RichText";
-import { Avatar, cx, DueChip, firstName, Logo, SizeDots } from "../ui";
+import { ageInDays } from "@/lib/queries";
+import { Avatar, ColIcon, cx, DueChip, firstName, Logo, SizeDots } from "../ui";
 
 const SAID: Record<Answer, string> = { done: "Done", not: "Not done", drop: "Not needed" };
 const FLY_MS = 380;
@@ -28,6 +31,8 @@ function testWeek(): number | null {
  * The Tuesday check-in. Shows when the board has moved on to a new week and you
  * still have Doing cards from the week before that nobody has answered. It
  * can't be closed until every card is answered (Present is never blocked).
+ * It ends with your open blockers and on-hold cards, so they get a look each
+ * week too (and opens for just those, once a week, if you had no Doing cards).
  */
 export function CheckIn() {
   const me = useStore((s) => s.currentPersonId);
@@ -46,7 +51,15 @@ function CheckInFor({ me }: { me: string }) {
     const cards = checkinCards(db, me, from);
     return unanswered(db, cards, into).length ? cards.map((u) => u.id) : [];
   });
-  const [open, setOpen] = useState(ids.length > 0);
+  // Your blocked / on-hold cards, fixed when it opens. Only asked about once a week.
+  const [review] = useState(() => {
+    if (from === into - 1 && into < CHECKIN_FROM) return [];
+    if (!ids.length && reviewSeen(me, into)) return [];
+    return reviewCards(db, me, into).map((u) => u.id);
+  });
+  // What you chose for each review card ("Moved to Doing" …), shown in place of its buttons.
+  const [acted, setActed] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(ids.length > 0 || review.length > 0);
   const [pos, setPos] = useState(() => Math.max(0, ids.findIndex((id) => !answerOf(db.updates[id]))));
   const [leaving, setLeaving] = useState<{ id: string; a: Answer } | null>(null);
   const [enter, setEnter] = useState<"back" | "fwd" | null>(null);
@@ -56,7 +69,8 @@ function CheckInFor({ me }: { me: string }) {
 
   const cards = ids.map((id) => db.updates[id]).filter(Boolean);
   const atEnd = pos >= cards.length;
-  const shown = open && !present && cards.length > 0;
+  const reviewing = review.map((id) => db.updates[id]).filter(Boolean);
+  const shown = open && !present && (cards.length > 0 || reviewing.length > 0);
 
   const decide = (a: Answer) => {
     const u = cards[pos];
@@ -151,7 +165,15 @@ function CheckInFor({ me }: { me: string }) {
         <div className="ci-speaker">
           <Blob id={me} pose={atEnd ? "cheer" : "wave"} size={64} className="idle" />
           <div className="ci-bubble">
-            <h2 id="ci-h">{atEnd ? `Nice one, ${firstName(person?.name)}! All caught up.` : `Hey ${firstName(person?.name)}, how did last week go?`}</h2>
+            <h2 id="ci-h">
+              {!atEnd
+                ? `Hey ${firstName(person?.name)}, how did last week go?`
+                : reviewing.length && !cards.length
+                  ? `Hey ${firstName(person?.name)}, a quick look at what's blocked or on hold`
+                  : reviewing.length
+                    ? `Nice one, ${firstName(person?.name)}! One more look: what's blocked or on hold.`
+                    : `Nice one, ${firstName(person?.name)}! All caught up.`}
+            </h2>
           </div>
         </div>
 
@@ -184,6 +206,7 @@ function CheckInFor({ me }: { me: string }) {
 
         {atEnd ? (
           <div className="ci-end">
+            {cards.length > 0 && (
             <div className="ci-tally">
               <div className="d">
                 <b className="tab">{count("done")}</b>
@@ -194,13 +217,18 @@ function CheckInFor({ me }: { me: string }) {
                 <span>carried into Doing</span>
               </div>
             </div>
+            )}
             {count("drop") > 0 && <p className="meta">{count("drop")} marked not needed</p>}
+            {reviewing.length > 0 && (
+              <Review cards={reviewing} into={into} acted={acted} onActed={(id, said) => setActed((a) => ({ ...a, [id]: said }))} />
+            )}
             <button
               type="button"
               className="btn btn-primary ci-big"
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 confetti(r.left + r.width / 2, r.top);
+                setReviewSeen(me, into);
                 setOpen(false);
               }}
             >
@@ -262,6 +290,74 @@ function CheckInFor({ me }: { me: string }) {
           <span className="on-touch">Swipe right for Done, left for Not done</span>
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Your open blockers and on-hold cards, each with its own quick actions.
+ * Blocked: still blocked, put on hold, or resolved. On hold: move to Doing or
+ * Done, resolve, or keep it on hold. Doing nothing leaves a card as it is.
+ */
+function Review({ cards, into, acted, onActed }: { cards: Update[]; into: number; acted: Record<string, string>; onActed: (id: string, said: string) => void }) {
+  const db = useStore((s) => s.db);
+  const move = (u: Update, col: "doing" | "done", said: string) => {
+    moveCard(useStore.getState().db, { u, col: "blocked", older: u.sprint_number < into }, col, null, into);
+    onActed(u.id, said);
+  };
+  return (
+    <div className="ci-review">
+      <span className="label">Your blocked and on-hold cards</span>
+      {cards.map((u) => {
+        const held = isOnHold(u) || acted[u.id] === "Put on hold";
+        const project = db.projects[u.project_id];
+        return (
+          <div key={u.id} className="ci-review-row">
+            <div className="ci-review-head">
+              <Logo project={project} size={22} />
+              <b>{db.tasks[u.task_id]?.title}</b>
+              {held ? (
+                <span className="pill pill-muted tab">
+                  <PauseCircle /> On hold {holdAge(u)}
+                </span>
+              ) : (
+                <span className="pill pill-danger tab">{ageInDays(u.created_at)} days</span>
+              )}
+            </div>
+            {u.text && <div className="meta">{u.text}</div>}
+            {acted[u.id] ? (
+              <span className="pill pill-ok">{acted[u.id]}</span>
+            ) : held ? (
+              <div className="editor-row">
+                <button type="button" className="mini" onClick={() => move(u, "doing", "Moved to Doing")}>
+                  <ColIcon col="doing" size={14} /> Move to Doing
+                </button>
+                <button type="button" className="mini" onClick={() => move(u, "done", "Moved to Done")}>
+                  <ColIcon col="done" size={14} /> Move to Done
+                </button>
+                <button type="button" className="mini" onClick={() => { setBlockerResolved(u, true); onActed(u.id, "Resolved"); }}>
+                  <Circle /> Resolved
+                </button>
+                <button type="button" className="mini" onClick={() => onActed(u.id, "Kept on hold")}>
+                  Keep on hold
+                </button>
+              </div>
+            ) : (
+              <div className="editor-row">
+                <button type="button" className="mini" onClick={() => onActed(u.id, "Still blocked")}>
+                  Still blocked
+                </button>
+                <button type="button" className="mini" onClick={() => { setOnHold(u, true); onActed(u.id, "Put on hold"); }}>
+                  <PauseCircle /> Put on hold
+                </button>
+                <button type="button" className="mini" onClick={() => { setBlockerResolved(u, true); onActed(u.id, "Resolved"); }}>
+                  <Circle /> Resolved
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

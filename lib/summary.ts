@@ -2,19 +2,24 @@
 // output can be copied to the clipboard today and posted to a Slack webhook
 // later (Monday reminder, post-meeting summary) without touching the UI.
 
-import { boardCards, COL_META, COLS, type BoardCard } from "./board";
+import { boardCards, COL_META, COLS, holdAge, onHoldIn, type BoardCard } from "./board";
 import { actionItemsForSprint, ageInDays, firstName, personName, projectLabel, projectsInOrder, importantItems } from "./queries";
 import { dayMonth, sprintRangeLabel, weekLabel } from "./sprint";
 import type { DB } from "./types";
 
-function cardLine(db: DB, c: BoardCard): string {
+function cardLine(db: DB, c: BoardCard, n: number): string {
   const u = c.u;
   const who = firstName(personName(db, u.person_id));
   const task = db.tasks[u.task_id]?.title ?? "";
   const text = (u.text.trim() || task).replace(/\n+/g, "; ").replace(/^[-*•]\s+/gm, "");
   const extra = [u.size ? `[${u.size}]` : "", u.due_date ? `(due ${dayMonth(u.due_date)})` : ""].filter(Boolean).join(" ");
   const help = u.help_from_person_id ? personName(db, u.help_from_person_id) : u.help_from_text;
-  const blocker = c.col === "blocked" ? ` → needs ${help || "a hand"}, open ${ageInDays(u.created_at)} days` : "";
+  const blocker =
+    c.col !== "blocked"
+      ? ""
+      : onHoldIn(u, n)
+        ? ` → on hold (${u.hold_reason || "Other"}) for ${holdAge(u)}`
+        : ` → needs ${help || "a hand"}, open ${ageInDays(u.created_at)} days`;
   return `    • ${who}: ${text}${extra ? ` ${extra}` : ""}${blocker}`;
 }
 
@@ -43,7 +48,7 @@ export function buildSprintSummary(db: DB, n: number, opts: { appUrl?: string } 
       const list = mine.filter((c) => c.col === col);
       if (!list.length) continue;
       lines.push(`  _${COL_META[col].label}_`);
-      for (const c of list) lines.push(cardLine(db, c));
+      for (const c of list) lines.push(cardLine(db, c, n));
     }
     lines.push("");
   }

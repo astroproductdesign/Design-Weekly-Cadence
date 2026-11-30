@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowsOut, CalendarPlus, Smiley, CaretLeft, CaretRight, ListChecks, Plus, X } from "@phosphor-icons/react";
+import { ArrowsOut, CalendarPlus, PauseCircle, Smiley, CaretLeft, CaretRight, ListChecks, Plus, X } from "@phosphor-icons/react";
 import { addActionItem, toggleReaction } from "@/lib/actions";
 import { activePeople } from "@/lib/queries";
-import { COL_META, COLS, type BoardCard, type Col } from "@/lib/board";
+import { COL_META, COLS, holdAge, onHoldIn, type BoardCard, type Col } from "@/lib/board";
 import { importantItems, projectTree } from "@/lib/queries";
 import { sprintRangeLabel, weekLabel } from "@/lib/sprint";
 import type { Project } from "@/lib/types";
@@ -65,7 +65,7 @@ function PresentReactions({ id }: { id: string }) {
 
 /** One column of a project slide: tasks as plain headings with a card count, and each person's line under them. */
 function TaskColumn({ col, cards, tasks }: { col: Col; cards: BoardCard[]; tasks: Record<string, { title: string }> }) {
-  const { db } = useBoard();
+  const { db, n } = useBoard();
   const groups: { id: string; cards: BoardCard[] }[] = [];
   for (const c of [...cards].sort((a, b) => (tasks[a.u.task_id]?.title ?? "").localeCompare(tasks[b.u.task_id]?.title ?? "") || a.u.created_at.localeCompare(b.u.created_at) || a.u.id.localeCompare(b.u.id))) {
     const g = groups.find((x) => x.id === c.u.task_id);
@@ -98,7 +98,14 @@ function TaskColumn({ col, cards, tasks }: { col: Col; cards: BoardCard[]; tasks
                     <PresentReactions id={u.id} />
                     <span className="pt-meta">
                       <DueChip due={u.due_date} done={col === "done"} />
-                      {col === "blocked" && <span className="pill pill-danger">Needs {help || "a hand"}</span>}
+                      {col === "blocked" &&
+                        (onHoldIn(u, n) ? (
+                          <span className="pill pill-muted">
+                            <PauseCircle /> On hold · {u.hold_reason || "Other"}
+                          </span>
+                        ) : (
+                          <span className="pill pill-danger">Needs {help || "a hand"}</span>
+                        ))}
                     </span>
                   </div>
                 </li>
@@ -122,7 +129,7 @@ export function Present() {
   const slides: Slide[] = [
     { k: "dates", t: "Important dates/info" },
     ...projects.map((p) => ({ k: "project" as const, t: p.name, p })),
-    { k: "blockers", t: "Blockers" },
+    { k: "blockers", t: "Blocked / On hold" },
   ];
   const [i, setI] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -188,7 +195,9 @@ export function Present() {
     return () => removeEventListener("keydown", onKey);
   }, [slides.length]);
 
-  const blocked = cards.filter((c) => c.col === "blocked" && !c.u.resolved);
+  const open = cards.filter((c) => c.col === "blocked" && !c.u.resolved);
+  const blocked = open.filter((c) => !onHoldIn(c.u, n));
+  const held = open.filter((c) => onHoldIn(c.u, n));
 
   return (
     <div className="present" role="dialog" aria-modal="true" aria-label="Present mode">
@@ -295,7 +304,7 @@ export function Present() {
           <>
             <p className="label">Wrap-up</p>
             <h1>
-              <ColIcon col="blocked" size={48} /> Blockers
+              <ColIcon col="blocked" size={48} /> Blocked / On hold
             </h1>
             {blocked.length ? (
               <div className="big-list">
@@ -317,6 +326,29 @@ export function Present() {
               </div>
             ) : (
               <p style={{ fontSize: 28, fontWeight: 900 }}>No blockers this week</p>
+            )}
+            {held.length > 0 && (
+              <>
+                <p className="label" style={{ marginTop: 32 }}>
+                  On hold · {held.length}
+                </p>
+                <div className="big-list">
+                  {held.map(({ u }) => (
+                    <div className="big-item" key={u.id}>
+                      <Avatar person={db.people[u.person_id]} size={44} />
+                      <div style={{ flex: 1 }}>
+                        <p className="meta">
+                          {db.projects[u.project_id]?.short_name || db.projects[u.project_id]?.name} · {db.tasks[u.task_id]?.title}
+                        </p>
+                        <div>{u.text || db.tasks[u.task_id]?.title}</div>
+                        <div className="help hold">
+                          <PauseCircle /> {u.hold_reason || "Other"} · on hold {holdAge(u)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </>
         )}

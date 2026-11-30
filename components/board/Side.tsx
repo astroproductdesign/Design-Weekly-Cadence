@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarBlank, CalendarDots, CheckCircle, Megaphone, Circle, ListChecks, PencilSimple, Plus, SidebarSimple, Trash, WarningOctagon } from "@phosphor-icons/react";
+import { CalendarBlank, CalendarDots, CheckCircle, Megaphone, Circle, ListChecks, PauseCircle, PencilSimple, Plus, SidebarSimple, Trash, WarningOctagon } from "@phosphor-icons/react";
 import { addActionItem, setActionDone } from "@/lib/actions";
+import { holdAge, onHoldIn } from "@/lib/board";
 import { confetti } from "@/lib/confetti";
 import { actionItemsForSprint, activePeople, ageInDays, importantItems, projectsInOrder } from "@/lib/queries";
 import { dayMs, daysBetween, relativeDay, todayKL, weekLabel } from "@/lib/sprint";
@@ -44,26 +45,28 @@ function SideRail() {
   const { db, n, cards } = useBoard();
   const online = useStore((s) => s.mode) === "supabase";
   const dates = importantItems(db, n).length;
-  const blockers = cards.filter((c) => c.col === "blocked" && !c.u.resolved).length;
+  const open = cards.filter((c) => c.col === "blocked" && !c.u.resolved);
+  const blockers = open.filter((c) => !onHoldIn(c.u, n)).length;
   const actions = actionItemsForSprint(db, n).filter((a) => !a.done).length;
-  const open = (id?: string) => {
+  const expand = (id?: string) => {
     setSideCollapsed(false);
     if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 320);
   };
   const items = [
     ...(online ? [{ id: "cal-h", label: "Weekly Schedule", icon: <CalendarDots />, n: 0, danger: false }] : []),
     { id: "dates-h", label: "Important dates/info", icon: <CalendarBlank />, n: dates, danger: false },
-    { id: "blk-h", label: "Open blockers", icon: <ColIcon col="blocked" />, n: blockers, danger: true },
+    // Red only for real blockers; on-hold cards add to the count without the alarm.
+    { id: "blk-h", label: "Open blockers / on hold", icon: <ColIcon col="blocked" />, n: open.length, danger: blockers > 0 },
     { id: "act-h", label: "Action items", icon: <ListChecks />, n: actions, danger: false },
   ];
   return (
     <aside className="side-rail" aria-label="Side panel (collapsed)">
-      <button type="button" className="rail-btn" aria-label="Expand side panel" title="Expand panel" onClick={() => open()}>
+      <button type="button" className="rail-btn" aria-label="Expand side panel" title="Expand panel" onClick={() => expand()}>
         <SidebarSimple className="flip-x" />
       </button>
       <hr />
       {items.map((it) => (
-        <button key={it.id} type="button" className="rail-btn" aria-label={`${it.label}: ${it.n}`} title={it.label} onClick={() => open(it.id)}>
+        <button key={it.id} type="button" className="rail-btn" aria-label={`${it.label}: ${it.n}`} title={it.label} onClick={() => expand(it.id)}>
           {it.icon}
           {it.n > 0 && <span className={cx("badge tab", it.danger && "danger")}>{it.n}</span>}
         </button>
@@ -237,9 +240,15 @@ function ImportantDates() {
 }
 
 function Blockers() {
-  const { db, cards } = useBoard();
+  const { db, cards, n } = useBoard();
   const group = useUI((s) => s.group);
-  const list = cards.filter((c) => c.col === "blocked" && !c.u.resolved);
+  // Blockers first (they need a hand), then on-hold cards, longest paused first.
+  const open = cards.filter((c) => c.col === "blocked" && !c.u.resolved);
+  const since = (c: (typeof open)[number]) => c.u.on_hold_at ?? c.u.created_at;
+  const list = [
+    ...open.filter((c) => !onHoldIn(c.u, n)),
+    ...open.filter((c) => onHoldIn(c.u, n)).sort((a, b) => since(a).localeCompare(since(b))),
+  ];
   const jump = (id: string, laneKey: string) => {
     setUI({ open: id, collapsed: { ...useUI.getState().collapsed, [laneKey]: false } });
     setTimeout(() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
@@ -248,7 +257,7 @@ function Blockers() {
     <section className="panel reveal" style={{ ["--i" as string]: 2 }} aria-labelledby="blk-h">
       <div className="panel-head">
         <ColIcon col="blocked" />
-        <h2 id="blk-h">Open blockers</h2>
+        <h2 id="blk-h">Open blockers / on hold</h2>
         <span className="count tab">{list.length}</span>
       </div>
       <div className="panel-body">
@@ -262,15 +271,21 @@ function Blockers() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="txt">{u.text || db.tasks[u.task_id]?.title}</div>
                   <div className="sub">
-                    <span className="pill pill-danger tab">{ageInDays(u.created_at)} days</span>
-                    <span className="meta">{p?.short_name || p?.name}</span>
+                    {onHoldIn(u, n) ? (
+                      <span className="pill pill-muted tab">
+                        <PauseCircle /> On hold {holdAge(u)}
+                      </span>
+                    ) : (
+                      <span className="pill pill-danger tab">{ageInDays(u.created_at)} days</span>
+                    )}
+                    <span className="meta">{onHoldIn(u, n) ? `${u.hold_reason || "Other"} · ` : ""}{p?.short_name || p?.name}</span>
                   </div>
                 </div>
               </button>
             );
           })
         ) : (
-          <p className="panel-empty">No blockers right now.</p>
+          <p className="panel-empty">Nothing blocked or on hold right now.</p>
         )}
       </div>
     </section>
