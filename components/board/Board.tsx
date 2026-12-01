@@ -63,7 +63,7 @@ export function Board() {
         <div className="panel reveal" style={{ textAlign: "center", padding: 40, ["--i" as string]: FIRST_LANE }}>
           <h2 style={{ fontSize: 16, lineHeight: "22px", fontWeight: 800 }}>{filtering ? "No cards match these filters" : "No cards yet"}</h2>
           <p className="meta" style={{ marginTop: 4 }}>
-            {filtering ? "Try removing a filter or clearing the search." : "Add the first card on any project below."}
+            {filtering ? "Try removing a filter or clearing the search." : "Add the first card on any team below."}
           </p>
           {filtering && (
             <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={() => setUI({ persons: [], projects: [], flags: [], q: "" })}>

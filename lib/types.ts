@@ -64,7 +64,67 @@ export type Task = Audit & {
   title: string;
   description: string | null;
   archived: boolean;
+  /** The project (Projects tab) this task works towards, if any. */
+  ai_project_id?: string | null;
 };
+
+// Projects (from AI Creative Ops) ------------------------------------------------
+
+export type ProjectKind = "project" | "pitch" | "gifted";
+
+export type AiProject = Audit & {
+  id: string;
+  code: string;
+  old_code: string | null;
+  source_id: string | null;
+  title: string;
+  kind: ProjectKind;
+  packages: string[];
+  assignee_ids: string[];
+  /** Names from the tracker who aren't on the team (shown on history only). */
+  assignee_names: string[];
+  stage: string;
+  pitch_stage: string | null;
+  stage_entered_at: string;
+  due_date: string | null;
+  brief_link: string | null;
+  duration_target: string | null;
+  art_direction: string | null;
+  stuck_note: string | null;
+  stuck_note_at: string | null;
+  last_log_at: string | null;
+  team_id: string | null;
+  archived: boolean;
+};
+
+export type AiMove = {
+  id: string;
+  project_id: string;
+  from_stage: string;
+  to_stage: string;
+  moved_at: string;
+  taken_by_ids: string[];
+  taken_by_names: string[];
+  lead_approved: boolean;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type AiComment = Audit & {
+  id: string;
+  project_id: string;
+  person_id: string | null;
+  author_name: string | null;
+  text: string;
+  /** Pictures, shrunk and stored inline (up to 6). */
+  images?: string[];
+};
+
+/** Money: only readable by the roles allowed to see it. id = the project's id. */
+export type AiPrice = { id: string; selling_price: number | null; updated_at: string; updated_by: string | null };
+
+export type PackageMoney = { cost: number; min: number };
+export type AiMoney = { id: "config"; roles: Role[]; packages: Record<string, PackageMoney>; updated_at: string; updated_by: string | null };
 
 export type UpdateType = "done" | "planned" | "blocker";
 export type Size = "S" | "M" | "L";
@@ -146,6 +206,11 @@ export type Tables = {
   action_items: ActionItem;
   reactions: Reaction;
   settings: Setting;
+  ai_projects: AiProject;
+  ai_project_moves: AiMove;
+  ai_project_comments: AiComment;
+  ai_project_prices: AiPrice;
+  ai_money: AiMoney;
 };
 
 export type TableName = keyof Tables;
@@ -160,7 +225,15 @@ export const TABLES: TableName[] = [
   "action_items",
   "reactions",
   "settings",
+  "ai_projects",
+  "ai_project_moves",
+  "ai_project_comments",
+  "ai_project_prices",
+  "ai_money",
 ];
+
+/** Tables added for Projects. Until supabase/projects.sql has been run they don't exist, and the board must still load. */
+export const OPTIONAL_TABLES = new Set<TableName>(["ai_projects", "ai_project_moves", "ai_project_comments", "ai_project_prices", "ai_money"]);
 
 export type DB = { [K in TableName]: Record<string, Tables[K]> };
 
@@ -174,6 +247,11 @@ export const emptyDB = (): DB => ({
   action_items: {},
   reactions: {},
   settings: {},
+  ai_projects: {},
+  ai_project_moves: {},
+  ai_project_comments: {},
+  ai_project_prices: {},
+  ai_money: {},
 });
 
 export type LoadThresholds = { lightMax: number; heavyMin: number };

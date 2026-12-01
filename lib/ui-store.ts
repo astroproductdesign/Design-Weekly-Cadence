@@ -27,6 +27,10 @@ type UIState = {
   viewer: { images: string[]; index: number } | null;
   /** Right-hand panel folded down to a slim rail (remembered per device). */
   sideCollapsed: boolean;
+  /** Search box on the Projects page (in the top bar). */
+  pq: string;
+  /** Project whose details are open on the Projects page. */
+  openProject: string | null;
 };
 
 const SIDE_KEY = "cadence-side-collapsed";
@@ -55,6 +59,8 @@ export const useUI = create<UIState>(() => ({
   arrived: {},
   viewer: null,
   sideCollapsed: readSide(),
+  pq: "",
+  openProject: null,
 }));
 
 export const setUI = (patch: Partial<UIState>) => useUI.setState(patch);

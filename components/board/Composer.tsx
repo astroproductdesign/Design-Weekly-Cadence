@@ -3,13 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { PauseCircle, Plus, Prohibit, X } from "@phosphor-icons/react";
 import { addUpdate, findOrCreateTask } from "@/lib/actions";
+import { linkTask } from "@/lib/project-actions";
+import { aiConfig, lastStage } from "@/lib/projects";
 import { COL_META, HOLD_PROMPT, HOLD_REASONS, TYPE_OF, type Col } from "@/lib/board";
 import { sprintDates } from "@/lib/sprint";
 import { activePeople, projectsInOrder, tasksForProject, usualProjectIds } from "@/lib/queries";
+import { useStore } from "@/lib/store";
 import { setUI } from "@/lib/ui-store";
 import type { Size } from "@/lib/types";
 import { Combobox, DatePicker, Select } from "../fields";
 import { ImageRow, useImages } from "../Images";
+import { NewProjectDialog } from "../projects/Dialogs";
 import { Avatar, Logo, Sizes } from "../ui";
 import { useBoard } from "./useBoard";
 
@@ -31,6 +35,11 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
   const hold = col === "blocked" && kind === "hold";
   const [added, setAdded] = useState(0);
   const [images, setImages] = useState<string[]>([]);
+  // Optional: the project (Projects tab) this task works towards. "" = not linked; undefined = leave as it is.
+  const [link, setLink] = useState<string | undefined>(undefined);
+  // Set while the "New project" dialog is open: the name it starts with.
+  const [creating, setCreating] = useState<string | null>(null);
+  const ready = useStore((s) => s.projectsReady);
   const imgs = useImages(images, setImages);
   const ta = useRef<HTMLTextAreaElement>(null);
   const taskBox = useRef<HTMLDivElement>(null);
@@ -50,11 +59,13 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
     }
     const title = t.slice(0, 120);
     const note = body;
+    const taskId = findOrCreateTask(projectId, title);
+    if (link !== undefined && (db.tasks[taskId]?.ai_project_id ?? "") !== link) linkTask(taskId, link || null);
     const helpPerson = help && db.people[help] ? help : null;
     const u = addUpdate({
       sprint: n,
       projectId,
-      taskId: findOrCreateTask(projectId, title),
+      taskId,
       type: TYPE_OF[col],
       text: note,
       size,
@@ -74,6 +85,13 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
     ta.current?.focus();
   };
 
+  // Projects a task can point at: not finished ones (plus whatever this task already points at), newest first.
+  const existing = Object.values(db.tasks).find((x) => x.project_id === projectId && !x.archived && x.title.trim().toLowerCase() === task.trim().toLowerCase());
+  const cfg = aiConfig(db);
+  const linkable = Object.values(db.ai_projects)
+    .filter((p) => !p.archived && ((p.kind !== "pitch" && p.stage !== lastStage(cfg)) || p.id === existing?.ai_project_id || p.id === link))
+    .sort((a, b) => b.code.localeCompare(a.code));
+
   return (
     <form className="composer" onSubmit={submit} {...imgs.bind} onKeyDown={(e) => e.key === "Escape" && setUI({ composer: null })}>
       {col === "blocked" && (
@@ -89,7 +107,7 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
       {!byProject && (
         <Select
           size="sm"
-          label="Project"
+          label="Team"
           value={projectId}
           onChange={setProjectId}
           options={projectsInOrder(db).map((p) => ({
@@ -113,7 +131,9 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
             setTask(v);
             setInvalid(false);
           }}
-          suggestions={tasksForProject(db, projectId).map((t) => t.title)}
+          suggestions={tasksForProject(db, projectId)
+            .sort((a, b) => Number(!!link && b.ai_project_id === link) - Number(!!link && a.ai_project_id === link))
+            .map((t) => t.title)}
         />
         {invalid ? (
           <p className="field-error" role="alert">
@@ -123,6 +143,41 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
           <p className="composer-hint">Start typing to see existing tasks, or enter a new name.</p>
         )}
       </div>
+      {ready && (
+        <div className="task-field">
+          <label className="label">Project (optional)</label>
+          <Select
+            size="sm"
+            searchable
+            searchPlaceholder="Search projects"
+            label="Project this task works towards (optional)"
+            placeholder="Not linked to a project"
+            value={link ?? existing?.ai_project_id ?? ""}
+            onChange={setLink}
+            onCreate={(typed) => setCreating(typed || task.trim())}
+            createLabel="Create new project"
+            options={[
+              { value: "", label: "Not linked to a project" },
+              ...linkable.map((p) => ({
+                value: p.id,
+                label: `${p.code} · ${p.title}`,
+                hint: p.stage,
+              })),
+            ]}
+          />
+        </div>
+      )}
+      {creating != null && (
+        <NewProjectDialog
+          title={creating}
+          taskName={task.trim()}
+          onCancel={() => setCreating(null)}
+          onDone={(id) => {
+            setCreating(null);
+            setLink(id);
+          }}
+        />
+      )}
       <textarea
         ref={ta}
         className="field"

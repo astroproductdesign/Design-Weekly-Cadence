@@ -5,13 +5,16 @@ import { Clock, DotsSixVertical, HandWaving, Smiley, Trash, Circle, CheckCircle,
 import { findOrCreateTask, toggleReaction, setBlockerResolved, setHoldReason, setOnHold } from "@/lib/actions";
 import { COL_META, HOLD_REASONS, holdAge, onHoldIn, type BoardCard } from "@/lib/board";
 import { carriedLabel } from "@/lib/checkin";
+import { linkTask } from "@/lib/project-actions";
+import { aiConfig, lastStage } from "@/lib/projects";
 import { startDrag, justDragged } from "@/lib/dnd";
 import { ageInDays, tasksForProject } from "@/lib/queries";
 import { dayMonth } from "@/lib/sprint";
 import { deleteRow, patchRow, restoreRow, retryUnsaved, useStore } from "@/lib/store";
 import { setUI, useUI } from "@/lib/ui-store";
-import { Combobox, DatePicker } from "../fields";
+import { Combobox, DatePicker, Select } from "../fields";
 import { ImageRow, ImageStrip, useImages } from "../Images";
+import { NewProjectDialog } from "../projects/Dialogs";
 import { RichText } from "../RichText";
 import { showToast } from "../Toaster";
 import { Avatar, ColIcon, cx, DueChip, firstName, SizeDots, Sizes } from "../ui";
@@ -56,7 +59,7 @@ export function Card({ card }: { card: BoardCard }) {
         if (history || open) return;
         startDrag(e, {
           canDrop: (t) => !(group === "person" && t.lane !== u.person_id),
-          onRefused: () => showToast("Cards stay with their owner. Switch to Projects to move between projects."),
+          onRefused: () => showToast("Cards stay with their owner. Switch to Teams to move between teams."),
           onDrop: (t, point) => moveWithFeedback(card, t.col as BoardCard["col"], group === "project" ? t.lane : null, point, t.task || undefined),
         });
       }}
@@ -186,6 +189,20 @@ function Editor({ card, mine, history, held }: { card: BoardCard; mine: boolean;
     commit();
     setUI({ open: null });
   };
+  // Projects this card's task can point at: not finished ones, plus the one it points at now.
+  const linkedNow = db.tasks[u.task_id]?.ai_project_id;
+  const ready = useStore((s) => s.projectsReady);
+  // Set while the "New project" dialog is open: the name it starts with.
+  const [creating, setCreating] = useState<string | null>(null);
+  const cfg = aiConfig(db);
+  const linkable = Object.values(db.ai_projects)
+    .filter((p) => !p.archived && ((p.kind !== "pitch" && p.stage !== lastStage(cfg)) || p.id === linkedNow))
+    .sort((a, b) => b.code.localeCompare(a.code));
+  const shared = new Set(
+    Object.values(db.updates)
+      .filter((x) => x.task_id === u.task_id)
+      .map((x) => x.person_id),
+  ).size;
   const edited = u.updated_by && u.updated_at !== u.created_at ? ` · last change by ${firstName(db.people[u.updated_by]?.name)}` : "";
 
   return (
@@ -205,6 +222,42 @@ function Editor({ card, mine, history, held }: { card: BoardCard; mine: boolean;
               suggestions={tasksForProject(db, u.project_id).map((t) => t.title)}
             />
           </div>
+          {ready && (
+            <div className="editor-field">
+              <span className="label">Project</span>
+              <Select
+                size="sm"
+                searchable
+                searchPlaceholder="Search projects"
+                label="Project this card's task works towards"
+                placeholder="Not linked to a project"
+                value={db.tasks[u.task_id]?.ai_project_id ?? ""}
+                onChange={(v) => linkTask(u.task_id, v || null)}
+                onCreate={(typed) => setCreating(typed || taskTitle)}
+                createLabel="Create new project"
+                options={[
+                  { value: "", label: "Not linked to a project" },
+                  ...linkable.map((p) => ({
+                    value: p.id,
+                    label: `${p.code} · ${p.title}`,
+                    hint: p.stage,
+                  })),
+                ]}
+              />
+              {shared > 1 && <span className="meta">Changes the project for everyone&apos;s cards on this task.</span>}
+            </div>
+          )}
+          {creating != null && (
+            <NewProjectDialog
+              title={creating}
+              taskName={taskTitle}
+              onCancel={() => setCreating(null)}
+              onDone={(id) => {
+                setCreating(null);
+                linkTask(u.task_id, id);
+              }}
+            />
+          )}
           <textarea
             className="field"
             rows={6}
@@ -274,9 +327,7 @@ function Editor({ card, mine, history, held }: { card: BoardCard; mine: boolean;
           )}
         </>
       ) : (
-        <p className="meta">
-          {history ? "Past weeks are read-only." : `Only ${firstName(db.people[u.person_id]?.name)} can edit the words. Anyone can drag it or react.`}
-        </p>
+        <p className="meta">{history ? "Past weeks are read-only." : `Only ${firstName(db.people[u.person_id]?.name)} can edit the words. Anyone can drag it or react.`}</p>
       )}
       <div className="editor-row">
         {mine && !history && (

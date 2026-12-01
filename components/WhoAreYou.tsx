@@ -46,7 +46,7 @@ export function WhoAreYou() {
       <header className="welcome-bar">
         <span className="brand">
           <BrandMark />
-          Design Cadence
+          Design team
         </span>
         <span className="welcome-week">
           {weekLabel(week)} · {sprintRangeLabel(week)}
@@ -57,7 +57,7 @@ export function WhoAreYou() {
         <div className="hero-copy">
           <p className="label reveal">Your team&apos;s weekly check-in</p>
           <h1 className="reveal" style={{ ["--i" as string]: 1 }}>
-            Welcome to Design Cadence
+            Welcome to Design team
           </h1>
           <p className="lead reveal" style={{ ["--i" as string]: 2 }}>
             One board for the whole team: what got done, what everyone is working on, and what needs a hand. No more duplicating a page every week.
