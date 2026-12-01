@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { CalendarPlus, Clock, GearSix, X } from "@phosphor-icons/react";
+import { aiConfig, canSeeStats } from "@/lib/projects";
 import { currentSprintNumber, dayMs, sprintRangeLabel, todayKL, weekLabel } from "@/lib/sprint";
+import { checkStuck } from "@/lib/discord-client";
 import { initStore, useStore } from "@/lib/store";
-import { setUI, useUI } from "@/lib/ui-store";
 import { ImageViewer } from "./Images";
 import { CheckIn } from "./board/CheckIn";
 import { MeMenu } from "./MeMenu";
-import { Settings } from "./Settings";
 import { Toaster } from "./Toaster";
 import { goToWeek, WeekNav } from "./WeekNav";
 import { WhoAreYou } from "./WhoAreYou";
@@ -34,7 +36,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const saving = useStore((s) => s.pendingWrites > 0);
   const saveError = useStore((s) => s.saveError);
   const viewSprint = useStore((s) => s.viewSprint);
-  const settingsOpen = useUI((s) => s.settings);
+  const statsOk = useStore((s) => canSeeStats(aiConfig(s.db), s.currentPersonId ? s.db.people[s.currentPersonId]?.role : undefined));
+  const path = usePathname() ?? "/";
   const [tueDismissed, setTueDismissed] = useState(false);
   // False during server render and hydration, true afterwards.
   const mounted = useSyncExternalStore(
@@ -46,6 +49,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void initStore();
   }, []);
+
+  // Discord: post any project that has just turned Stuck (the server keeps it to once each).
+  const projectsReady = useStore((s) => s.projectsReady);
+  useEffect(() => {
+    if (ready && projectsReady) checkStuck();
+  }, [ready, projectsReady]);
 
   if (!mounted || (!ready && !loadError)) {
     return (
@@ -87,6 +96,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Tuesday is the meeting day: the board already opens on the week that starts tomorrow.
   const isCheckInDay = new Date(dayMs(todayKL())).getUTCDay() === 2;
   const canManage = me.role === "lead" || me.role === "admin";
+  const onWeekly = path === "/";
+  const tabs = [
+    { href: "/", label: "Weekly tasks", on: onWeekly },
+    { href: "/projects", label: "KULT projects", on: path.startsWith("/projects") },
+    ...(statsOk ? [{ href: "/stats", label: "Stats", on: path.startsWith("/stats") }] : []),
+  ];
   const status = saveError
     ? { cls: "bad", text: "Not saved", title: `${saveError}. Reloading what's saved…` }
     : connection === "offline"
@@ -100,27 +115,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="topbar">
-        <div className="wrap topbar-inner">
-          <div className="brand">
+        <div className="wrap topbar-inner has-tabs">
+          <Link href="/" className="brand" style={{ textDecoration: "none" }}>
             <BrandMark />
-            <span>Design Cadence</span>
+            <span>Design team</span>
+          </Link>
+          <nav className="mainnav" aria-label="Pages">
+            {tabs.map((t) => (
+              <Link key={t.href} href={t.href} className="nav-tab" aria-current={t.on ? "page" : undefined}>
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="top-ctx">
+            {onWeekly && <WeekNav n={n} current={current} />}
           </div>
-          <WeekNav n={n} current={current} />
           <div className="topbar-actions">
             <span className={cx("live-pill", status.cls)} title={status.title} role="status">
               <i />
               <span className="hide-sm">{status.text}</span>
             </span>
             {canManage && (
-              <button type="button" className="icon-btn" aria-label="Settings" title="Settings" onClick={() => setUI({ settings: true })}>
+              <Link href="/settings" className={cx("icon-btn", path.startsWith("/settings") && "on")} aria-label="Settings" title="Settings" aria-current={path.startsWith("/settings") ? "page" : undefined}>
                 <GearSix />
-              </button>
+              </Link>
             )}
             <MeMenu me={me} />
           </div>
         </div>
       </header>
-      {n !== current && (
+      {onWeekly && n !== current && (
         <div className={cx("week-banner", n > current && "ahead")}>
           <div className="wrap">
             {n < current ? <Clock /> : <CalendarPlus />}
@@ -133,7 +157,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
-      {n === current && isCheckInDay && !tueDismissed && (
+      {onWeekly && n === current && isCheckInDay && !tueDismissed && (
         <div className="week-banner ahead">
           <div className="wrap">
             <CalendarPlus />
@@ -149,7 +173,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       {children}
       <CheckIn />
-      {settingsOpen && canManage && <Settings />}
       <ImageViewer />
       <Toaster />
     </>

@@ -12,9 +12,16 @@ import { useBoard } from "./useBoard";
 type Dim = "persons" | "projects" | "flags";
 type Option = { id: string; label: string; lead?: ReactNode; n?: number };
 
-/** DLS Filter trigger: checkbox list; nothing applies until Done, clicking away cancels. */
+/** The Weekly board's filters: a FilterMenu bound to the board's UI state. */
 function FilterTrigger({ dim, label, options }: { dim: Dim; label: string; options: Option[] }) {
   const applied = useUI((s) => s[dim]);
+  return <FilterMenu label={label} options={options} value={applied} onChange={(v) => setUI({ [dim]: v })} />;
+}
+
+export type FilterOption = Option;
+
+/** DLS Filter trigger: checkbox list; nothing applies until Done, clicking away cancels. */
+export function FilterMenu({ label, options, value: applied, onChange }: { label: string; options: Option[]; value: string[]; onChange: (v: string[]) => void }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<string[]>(applied);
   const [right, setRight] = useState(false);
@@ -86,7 +93,7 @@ function FilterTrigger({ dim, label, options }: { dim: Dim; label: string; optio
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => {
-                setUI({ [dim]: pending });
+                onChange(pending);
                 setOpen(false);
               }}
             >
@@ -142,7 +149,7 @@ export function Filters() {
         </div>
         <span className="c-filter-divider" />
         <FilterTrigger dim="persons" label="Person" options={personOpts} />
-        <FilterTrigger dim="projects" label="Project" options={projectOpts} />
+        <FilterTrigger dim="projects" label="Team" options={projectOpts} />
         <FilterTrigger dim="flags" label="Status" options={flagOpts} />
         <button type="button" className="c-chip-filter" aria-pressed={onlyMe} onClick={() => setUI({ persons: onlyMe ? [] : [me] })}>
           Only me
@@ -158,7 +165,7 @@ export function Filters() {
           </button>
           <div className="seg" role="group" aria-label="Show lanes by">
             <button type="button" aria-pressed={group === "project"} onClick={() => setUI({ group: "project", composer: null })}>
-              <Kanban /> Projects
+              <Kanban /> Teams
             </button>
             <button type="button" aria-pressed={group === "person"} onClick={() => setUI({ group: "person", composer: null })}>
               <Users /> People

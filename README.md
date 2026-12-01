@@ -1,12 +1,13 @@
-# Design Cadence
+# Design team
 
-The design team's weekly check-in board. It replaces the FigJam board where someone duplicated a page every week.
+The design team's site: the weekly check-in board, plus Projects and Stats (brought over from AI Creative Ops). The weekly board replaces the FigJam board where someone duplicated a page every week.
 
 Everything is on one page:
 
-- **The board**: one lane per project (sub-projects sit inside their parent), split into **Done** (last week), **Doing** (this week) and **Blocked**. Everyone's cards are visible; you add your own right where they belong. Done, Doing and Blocked have solid coloured headers over tinted columns, and each task is one card with everyone's items listed inside it.
+- **The board**: one lane per team (sub-teams sit inside their parent), split into **Done** (last week), **Doing** (this week) and **Blocked**. Everyone's cards are visible; you add your own right where they belong. Done, Doing and Blocked have solid coloured headers over tinted columns, and each task is one card with everyone's items listed inside it.
 - **Important dates/info**, **Open blockers** and **Action items** in the panel on the right. Fold it into a slim rail (the icon at its top) when you want more room for the board.
-- **Present** for the Tuesday meeting, and **Settings** for projects and people.
+- **Present** for the Tuesday meeting.
+- **Projects** and **Stats** tabs, and a full **Settings** page (the gear). See "Projects and Stats" below.
 
 > ⚠️ **Until secure sign-in is switched on (see below), anyone with the link can see and edit everything.** Share the link only inside the team and never post it publicly. With secure sign-in on, only people on the team list can get in.
 
@@ -82,6 +83,22 @@ Then open http://localhost:3000.
 4. Click **Deploy** and share the link with the team.
 
 ---
+
+## Projects and Stats (from AI Creative Ops)
+
+The top bar has three tabs: **Weekly** (the board, unchanged), **Projects** and **Stats**.
+
+- **Projects**: every AI Creative Ops project and pitch as a pipeline, table or calendar. It works as the tracker does: each stage move asks who takes it next, leaving an Approval stage (Storyboard, Gen AI, Post-Production) forward needs the lead's approval, health counts days since the last activity, and estimates use the average days per stage.
+- **Weekly cards count as activity.** A weekly task can point at one project (pick it in the add-card form, or from the project with "Link a weekly task"). Adding, editing or ticking off a Done or Doing card on it keeps the project's health up to date. Blocked cards and the Tuesday check-in's copies don't count. Switch this off in Settings → Health & signals.
+- **Stats** (design lead and admins; set in Settings → Roles & access): Overview, Team, History and Financials.
+- **Money** (costs, selling prices, margins) is locked in the database to the roles the design lead picks, the lead only to start with. Everyone else gets nothing back, not even behind the scenes. This needs secure sign-in to be on.
+- The lanes on the weekly board are now called **Teams**.
+
+### Setting it up (once)
+
+1. In Supabase → SQL Editor, run `supabase/projects.sql`. It's safe to run again. Until then the Projects and Stats tabs say "isn't set up yet" and the weekly board works as usual.
+2. Open Settings → Data & import and press **Import now** (design lead or admin). It copies everything from AI Creative Ops: projects, pitches, stage moves with who took each one, lead approvals, comments, brief links, selling prices, and the package costs and minimum prices. Numbers used twice in the tracker get new ones (the old number shows on the project). Names from the tracker who aren't in People stay on their history as names only.
+3. While both sites are in use, press **Import again** any time to bring Design team up to date. It replaces the copied projects with what the tracker has now (projects created on Design team are left alone). Once everyone has moved over, stop using the tracker.
 
 ## Pictures on cards
 

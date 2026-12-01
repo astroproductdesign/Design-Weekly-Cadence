@@ -3,7 +3,7 @@
 // the app can be tried (and Present mode rehearsed) with zero setup.
 
 import { buildSeed } from "../seed-data";
-import type { DB, TableName, Tables } from "../types";
+import { emptyDB, type DB, type TableName, type Tables } from "../types";
 import type { Backend, Change } from "./types";
 
 const KEY = "cadence-demo-db-v7";
@@ -11,7 +11,8 @@ const KEY = "cadence-demo-db-v7";
 function read(): DB {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as DB;
+    // Tables added since this browser's copy was made start empty.
+    if (raw) return { ...emptyDB(), ...(JSON.parse(raw) as Partial<DB>) };
   } catch {
     // fall through to a fresh seed
   }
@@ -50,6 +51,7 @@ export function createDemoBackend(): Backend {
 
   return {
     mode: "demo",
+    missing: new Set(),
     async loadAll() {
       db = read();
       return structuredClone(db);

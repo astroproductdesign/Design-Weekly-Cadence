@@ -1,0 +1,794 @@
+"use client";
+
+import { useState } from "react";
+import { ChartBar, CheckCircle, ClockCounterClockwise, Warning, CurrencyCircleDollar, DownloadSimple, Gift, Lock, PresentationChart, UsersThree } from "@phosphor-icons/react";
+import { PeriodPicker, periodLabel, Select, yearPeriod, type Period } from "../fields";
+import { setPrice } from "@/lib/project-actions";
+import {
+  allProjects,
+  cost,
+  dayStart,
+  DAY,
+  deliveredAt,
+  estimate,
+  fmtDay,
+  fmtTime,
+  inRange,
+  klDay,
+  isPitchOutcome,
+  lastStage,
+  pitchWon,
+  mainPackage,
+  margin,
+  marginClass,
+  minPrice,
+  MONTH,
+  movesByProject,
+  ms,
+  names,
+  price,
+  rm,
+  schedule,
+  stageNames,
+  takenBy,
+  usualDays,
+  weight,
+  workload,
+  type Who,
+} from "@/lib/projects";
+import type { AiProject } from "@/lib/types";
+import { BarChart } from "./Charts";
+import { cx } from "../ui";
+import { downloadCsv, Lockbox, WeightPill, NotSetUp, NumberField, useProjectData, WhoAvatar, type ProjectData } from "./common";
+import { HandoverDialog, ReasonDialog, requestMove, type Handover } from "./Dialogs";
+import { ProjectDrawer } from "./ProjectDrawer";
+
+type Tab = "overview" | "team" | "history" | "financials";
+const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+const MON = MONTH.map((m) => m.slice(0, 3));
+/** RM on a chart axis: RM 20K rather than RM 20,000. */
+const rmShort = (n: number) => (Math.abs(n) >= 10_000 ? `RM ${Math.round(n / 1000)}K` : rm(n));
+
+/** Years that have data, newest first (always including this year). */
+function dataYears(d: ProjectData) {
+  const ys = new Set<number>([Number(klDay(d.now).slice(0, 4))]);
+  for (const p of Object.values(d.db.ai_projects)) ys.add(Number(klDay(ms(p.created_at)).slice(0, 4)));
+  for (const m of Object.values(d.db.ai_project_moves)) ys.add(Number(klDay(ms(m.moved_at)).slice(0, 4)));
+  return [...ys].sort((x, y) => y - x);
+}
+
+/** Standalone filters above a tab: labelled controls in one row, download on the right. */
+function FilterRow({ children, onDownload, note }: { children: React.ReactNode; onDownload: () => void; note?: React.ReactNode }) {
+  return (
+    <div className="stats-filterrow">
+      <div className="stats-filters">
+        {children}
+        <DownloadButton onClick={onDownload} />
+      </div>
+      {note && <p className="meta">{note}</p>}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="sf-group">
+      <span className="sf-label">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function DownloadButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="btn btn-secondary btn-sm dl" onClick={onClick}>
+      <DownloadSimple /> Download CSV
+    </button>
+  );
+}
+
+export function StatsPage() {
+  const d = useProjectData();
+  const [tab, setTab] = useState<Tab>("overview");
+  const [open, setOpen] = useState<string | null>(null);
+  const [handover, setHandover] = useState<Handover | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
+  if (!d.ready) return <div className="wrap xp"><NotSetUp /></div>;
+  if (!d.me) return null;
+  if (!d.seeStats)
+    return (
+      <div className="wrap xp">
+        <Lockbox title="Stats is for the design lead and admins" tag="Locked">
+          Who can open Stats is set in Settings → Roles &amp; access.
+        </Lockbox>
+      </div>
+    );
+  const t = tab === "financials" && !d.seeMoney ? "overview" : tab;
+  const { db } = d;
+  return (
+    <div className="wrap xp">
+      <div className="stats-head">
+        <h1>Stats</h1>
+        <p className="meta">How the pipeline, the team and the money are doing. As of {fmtDay(d.now, true)}.</p>
+      </div>
+      <div className="c-tabs" role="tablist">
+        {(
+          [
+            ["overview", "Overview", ChartBar],
+            ["team", "Team", UsersThree],
+            ["history", "History", ClockCounterClockwise],
+            ["financials", "Financials", CurrencyCircleDollar],
+          ] as const
+        ).map(([k, l, I]) => {
+          const locked = k === "financials" && !d.seeMoney;
+          return (
+            <button key={k} type="button" role="tab" className={cx("c-tab", t === k && "active", locked && "is-disabled")} aria-selected={t === k} aria-disabled={locked} onClick={() => !locked && setTab(k)} title={locked ? "Only the roles allowed to see money" : undefined}>
+              <I weight={t === k ? "fill" : "regular"} className="tab-ico" />
+              {l}
+              {locked && <Lock className="tab-ico" style={{ marginLeft: 6 }} />}
+            </button>
+          );
+        })}
+      </div>
+      {t === "overview" && <Overview d={d} open={setOpen} />}
+      {t === "team" && <Team d={d} />}
+      {t === "history" && <History d={d} />}
+      {t === "financials" && <Financials d={d} />}
+      {open && db.ai_projects[open] && (
+        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => requestMove(d, db.ai_projects[open], to, setHandover)} onReason={() => setReason(open)} />
+      )}
+      {handover && <HandoverDialog d={d} h={handover} onClose={() => setHandover(null)} />}
+      {reason && db.ai_projects[reason] && <ReasonDialog p={db.ai_projects[reason]} onClose={() => setReason(null)} />}
+    </div>
+  );
+}
+
+function Overview({ d, open }: { d: ProjectData; open: (id: string) => void }) {
+  const { c, db, now, vStats: V } = d;
+  const last = lastStage(c);
+  const all = allProjects(db);
+  const byP = movesByProject(db);
+  const w = workload(db, c);
+  const risk = all
+    .filter((p) => p.kind !== "pitch" && p.stage !== last && ["tight", "overdue"].includes(schedule(c, V, p, now)))
+    .map((p) => {
+      const est = estimate(c, V, p, now)!;
+      return { p, est, over: (est - dayStart(p.due_date!)) / DAY, st: schedule(c, V, p, now) };
+    })
+    .sort((a, b) => b.over - a.over);
+  const bott = stageNames(c)
+    .slice(0, -1)
+    .map((s) => {
+      const here = all.filter((p) => p.kind !== "pitch" && p.stage === s);
+      return { s, n: here.length, cur: avg(here.map((p) => (now - ms(p.stage_entered_at)) / DAY)), hist: usualDays(c, V, s) };
+    })
+    .filter((b) => b.n >= c.bottleneckMin && b.hist != null && b.cur > b.hist);
+  const active = all.filter((p) => p.kind !== "pitch" && p.stage !== last).length;
+  const thisMonth = klDay(now).slice(0, 7);
+  const delivered = all.filter((p) => p.stage === last && klDay(deliveredAt(c, p, byP.get(p.id) ?? [])).slice(0, 7) === thisMonth).length;
+  const vals = Object.values(V).filter((v): v is number => v != null);
+  const counts = stageNames(c).map((s) => [s, all.filter((p) => p.kind !== "pitch" && p.stage === s).length] as const);
+  const months: string[] = [];
+  for (let i = 5; i >= 0; i--) {
+    const dt = new Date(now + 8 * 3_600_000);
+    dt.setUTCDate(1);
+    dt.setUTCMonth(dt.getUTCMonth() - i);
+    months.push(dt.toISOString().slice(0, 7));
+  }
+  const trend = months.map((mo) => [mo, all.filter((p) => p.stage === last && klDay(deliveredAt(c, p, byP.get(p.id) ?? [])).slice(0, 7) === mo).length] as const);
+  const hot = w.rows.filter((r) => r.hot);
+  const quiet = !risk.length && !bott.length && !hot.length;
+  const top = w.rows[0]?.load || 1;
+  const download = () =>
+    downloadCsv("stats-overview.csv", [
+      ["Pipeline weight", w.total],
+      ["Active projects", active],
+      ["Delivered this month", delivered],
+      ["Avg stage velocity (days)", Math.round(avg(vals))],
+      [],
+      ["Stage", "Average days", "Projects now"],
+      ...stageNames(c).map((s) => [s, V[s] != null ? Math.round(V[s]!) : "", counts.find(([x]) => x === s)?.[1] ?? 0]),
+      [],
+      ["Person", "Load", "Share %"],
+      ...w.rows.map((r) => [r.who.name, r.load, Math.round(r.share)]),
+    ]);
+
+  return (
+    <>
+      <div className="section-bar">
+        <div className={`c-banner ${quiet ? "c-banner-success" : "c-banner-warning"}`}>
+          {quiet ? <CheckCircle className="icon" weight="fill" /> : <Warning className="icon" weight="fill" />}
+          <div className="body">
+            <p className="message">
+              <b>{quiet ? "All clear across the pipeline." : `${risk.length + bott.length + hot.length} signals to look at.`}</b> {quiet ? "No deadline risks, bottlenecks or overloaded people." : "Details in Signals below."}
+            </p>
+          </div>
+        </div>
+        <DownloadButton onClick={download} />
+      </div>
+      <div className="c-stats">
+        <div className="c-stat">
+          <span className="c-stat-label">Pipeline weight</span>
+          <span className="c-stat-value">{w.total}</span>
+          <span className="c-stat-desc">Effort points on everything not yet delivered</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Active projects</span>
+          <span className="c-stat-value">{active}</span>
+          <span className="c-stat-desc">
+            {stageNames(c)[0]} → {stageNames(c).slice(-2)[0]}, pitches not counted
+          </span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Delivered this month</span>
+          <span className="c-stat-value">{delivered}</span>
+          <span className="c-stat-desc">
+            Reached {last} in {MONTH[Number(thisMonth.slice(5)) - 1]}
+          </span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Avg stage velocity</span>
+          <span className="c-stat-value">{Math.round(avg(vals))} days</span>
+          <span className="c-stat-desc">Average of the per-stage averages</span>
+        </div>
+      </div>
+      <h2 className="section-title">Signals</h2>
+      <div className="sig-grid">
+        <section className="sig-card">
+          <header>
+            <h3>Deadline risk</h3>
+            <span className={cx("c-badge", !risk.length ? "c-badge-success" : risk.some((r) => r.st === "overdue") ? "c-badge-error" : "c-badge-warning")}>{risk.length ? `${risk.length} project${risk.length === 1 ? "" : "s"}` : "All clear"}</span>
+          </header>
+          <p className="meta">Estimated to finish after, or within {c.tight} days of, the due date.</p>
+          {risk.map((r) => (
+            <button key={r.p.id} type="button" className="sig-item" onClick={() => open(r.p.id)}>
+              <span className="sig-main">
+                <span className="pc-code">{r.p.code}</span>
+                <b>{r.p.title}</b>
+                <span className="meta">
+                  Due {fmtDay(dayStart(r.p.due_date!))} · Est. {fmtDay(r.est)}
+                </span>
+              </span>
+              <span className={cx("c-badge", r.st === "overdue" ? "c-badge-error" : "c-badge-warning")}>
+                {r.over > 0 ? `${Math.round(r.over)} days late` : `${Math.round(-r.over)} days spare`}
+              </span>
+            </button>
+          ))}
+        </section>
+        <section className="sig-card">
+          <header>
+            <h3>Pipeline bottleneck</h3>
+            <span className={cx("c-badge", bott.length ? "c-badge-warning" : "c-badge-success")}>{bott.length ? `${bott.length} stage${bott.length === 1 ? "" : "s"}` : "All clear"}</span>
+          </header>
+          <p className="meta">Stages with {c.bottleneckMin}+ projects that have been there longer than usual.</p>
+          {bott.map((b) => (
+            <div key={b.s} className="sig-item">
+              <span className="sig-main">
+                <b>{b.s}</b>
+                <span className="meta">
+                  {Math.round(b.cur)} days now · usually {Math.round(b.hist!)}
+                </span>
+              </span>
+              <span className="c-badge c-badge-neutral">{b.n} projects</span>
+            </div>
+          ))}
+        </section>
+        <section className="sig-card">
+          <header>
+            <h3>Workload</h3>
+            <span className={cx("c-badge", hot.length ? "c-badge-warning" : "c-badge-success")}>{hot.length ? `${hot.length} over ${c.share}%` : "Balanced"}</span>
+          </header>
+          <p className="meta">Share of the pipeline weight each person carries. Highlighted over {c.share}%.</p>
+          {w.rows.map((r) => (
+            <div key={r.who.key} className={cx("load-row", r.hot && "hot")}>
+              <span className="load-who">
+                <WhoAvatar who={r.who} size={20} />
+                {r.who.name.split(" ")[0]}
+              </span>
+              <span className="track">
+                <span className="fill" style={{ display: "block", width: `${(r.load / top) * 100}%` }} />
+              </span>
+              <span className="v">{Math.round(r.share)}%</span>
+            </div>
+          ))}
+        </section>
+      </div>
+      <h2 className="section-title">Trends</h2>
+      <div className="chart-grid">
+        <BarChart
+          title="Velocity"
+          desc={`Average days in each stage, counting stays still in progress (pitches left out).${stageNames(c).some((s) => c.stages.find((x) => x.name === s)?.days != null) ? " Estimates use the usual days set in Settings where there is one." : ""}`}
+          horizontal
+          tableHead="Stage"
+          labels={stageNames(c).slice(0, -1)}
+          series={[{ label: "Average days", values: stageNames(c).slice(0, -1).map((s) => (V[s] != null ? Math.round(V[s]!) : 0)) }]}
+          format={(n) => `${n} days`}
+        />
+        <BarChart
+          title="Manpower"
+          desc={`${w.total} points of pipeline load. Everyone on a project carries its full weight.`}
+          horizontal
+          tableHead="Person"
+          labels={w.rows.map((r) => r.who.name.split(" ")[0])}
+          series={[{ label: "Load (weight points)", values: w.rows.map((r) => r.load) }]}
+        />
+        <BarChart
+          title="Projects in each stage"
+          desc={`Today, pitches not counted.${bott.length ? ` Running long: ${bott.map((b) => b.s).join(", ")}.` : ""}`}
+          horizontal
+          tableHead="Stage"
+          labels={counts.map(([s]) => s)}
+          series={[{ label: "Projects", values: counts.map(([, n]) => n) }]}
+        />
+        <BarChart
+          title="Delivery trend"
+          desc="Projects delivered per month, last 6 months."
+          tableHead="Month"
+          labels={trend.map(([mo]) => `${MON[Number(mo.slice(5)) - 1]} ${mo.slice(2, 4)}`)}
+          series={[{ label: "Delivered", values: trend.map(([, n]) => n) }]}
+        />
+      </div>
+    </>
+  );
+}
+
+function Team({ d }: { d: ProjectData }) {
+  const { c, db, now } = d;
+  const [r, setR] = useState<Period>(() => yearPeriod(Number(klDay(now).slice(0, 4))));
+  const [open, setOpen] = useState<string | null>(null);
+  const last = lastStage(c);
+  const all = allProjects(db);
+  const byId = Object.fromEntries(all.map((p) => [p.id, p]));
+  const rows = new Map<string, { who: Who; proj: Set<string>; handled: number; from: Record<string, number> }>();
+  const touched = new Set<string>();
+  let handled = 0;
+  for (const [pid, moves] of movesByProject(db)) {
+    if (!byId[pid]) continue;
+    for (const m of moves) {
+      if (!inRange(klDay(ms(m.moved_at)), r.from, r.to)) continue;
+      touched.add(pid);
+      handled++;
+      for (const w of takenBy(db, m)) {
+        const key = w.name.split(" ")[0];
+        const row = rows.get(key) ?? { who: w, proj: new Set<string>(), handled: 0, from: {} };
+        row.proj.add(pid);
+        row.handled++;
+        row.from[m.from_stage] = (row.from[m.from_stage] ?? 0) + 1;
+        rows.set(key, row);
+      }
+    }
+  }
+  const totalDelivered = all.filter((p) => p.stage === last).length;
+  const order = stageNames(c);
+  const people = [...rows.values()]
+    .map((x) => ({
+      ...x,
+      touched: x.proj.size,
+      weight: [...x.proj].reduce((s, id) => s + weight(c, byId[id]), 0),
+      delivered: [...x.proj].filter((id) => byId[id].stage === last).length,
+      top: Object.entries(x.from)
+        .sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]))
+        .slice(0, 2)
+        .map(([s]) => s),
+    }))
+    .sort((a, b) => b.weight - a.weight);
+  const download = () =>
+    downloadCsv("stats-team.csv", [["Name", "Touched", "Handled", "Weight", "Delivered", "Top stages"], ...people.map((x) => [x.who.name, x.touched, x.handled, x.weight, x.delivered, x.top.join(" / ")])]);
+  return (
+    <>
+      <FilterRow onDownload={download} note="Built from the handover on each stage move: who took the project next. The tracker started recording this in May 2026.">
+        <Field label="Moves made in">
+          <PeriodPicker label="Moves made in" value={r} onChange={setR} years={dataYears(d)} allowAll />
+        </Field>
+      </FilterRow>
+      <div className="c-stats">
+        <div className="c-stat">
+          <span className="c-stat-label">Projects touched</span>
+          <span className="c-stat-value">{touched.size}</span>
+          <span className="c-stat-desc">With at least one handover in this period</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Stages handled</span>
+          <span className="c-stat-value">{handled}</span>
+          <span className="c-stat-desc">Handovers confirmed by the team</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Total weight</span>
+          <span className="c-stat-value">{[...touched].reduce((s, id) => s + weight(c, byId[id]), 0)}</span>
+          <span className="c-stat-desc">Of all touched projects</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Projects delivered</span>
+          <span className="c-stat-value">{totalDelivered}</span>
+          <span className="c-stat-desc">All time</span>
+        </div>
+      </div>
+      {people.length > 0 && (
+        <BarChart
+          title="Handovers by person"
+          desc="How many stage moves each person took on in this period."
+          horizontal
+          tableHead="Person"
+          labels={people.map((x) => x.who.name.split(" ")[0])}
+          series={[{ label: "Stages handled", values: people.map((x) => x.handled) }]}
+        />
+      )}
+      <div className="c-table-standalone-wrap c-table-scroll-x">
+        <table className="c-table c-table-standalone stats-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Touched</th>
+              <th>Handled</th>
+              <th>Weight</th>
+              <th>Delivered</th>
+              <th>Top stages</th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((x) => [
+              <tr key={x.who.key} className="row-p" tabIndex={0} aria-expanded={open === x.who.key} onClick={() => setOpen(open === x.who.key ? null : x.who.key)} onKeyDown={(e) => e.key === "Enter" && setOpen(open === x.who.key ? null : x.who.key)}>
+                <td>
+                  <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                    <WhoAvatar who={x.who} /> <b>{x.who.name.split(" ")[0]}</b>
+                  </span>
+                </td>
+                <td>{x.touched}</td>
+                <td>{x.handled}</td>
+                <td>{x.weight}</td>
+                <td>
+                  {x.delivered} of {totalDelivered}
+                </td>
+                <td className="meta">{x.top.join(", ")}</td>
+              </tr>,
+              open === x.who.key && (
+                <tr key={`${x.who.key}-open`}>
+                  <td colSpan={6} style={{ background: "var(--ground)" }}>
+                    <span className="label">Stage breakdown · moves out of each stage</span>
+                    <div className="bars" style={{ marginTop: 6 }}>
+                      {Object.entries(x.from)
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([s, n]) => (
+                          <div key={s} className="brow">
+                            <span>{s}</span>
+                            <span className="track">
+                              <span className="fill" style={{ display: "block", width: `${(n / Math.max(...Object.values(x.from))) * 100}%` }} />
+                            </span>
+                            <span className="v">{n}</span>
+                          </div>
+                        ))}
+                    </div>
+                  </td>
+                </tr>
+              ),
+            ])}
+            {!people.length && (
+              <tr>
+                <td colSpan={6} className="empty">
+                  No handovers in this period.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function History({ d }: { d: ProjectData }) {
+  const { c, db } = d;
+  const [type, setType] = useState("");
+  const [period, setPeriod] = useState<Period>({ kind: "all", from: "", to: "" });
+  const { from, to } = period;
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const last = lastStage(c);
+  const all = allProjects(db);
+  const byP = movesByProject(db);
+  const at = (p: AiProject) => deliveredAt(c, p, byP.get(p.id) ?? []);
+  const deliv = all.filter((p) => p.stage === last && (!type || mainPackage(c, p) === type) && inRange(klDay(at(p)), from, to)).sort((a, b) => at(b) - at(a));
+  const groups = new Map<string, AiProject[]>();
+  for (const p of deliv) {
+    const k = klDay(at(p)).slice(0, 7);
+    groups.set(k, [...(groups.get(k) ?? []), p]);
+  }
+  const decided = all.filter((p) => p.kind === "pitch" && isPitchOutcome(c, p.pitch_stage)).sort((a, b) => ms(b.created_at) - ms(a.created_at));
+  const won = decided.filter((p) => p.pitch_stage === pitchWon(c)).length;
+  const download = () =>
+    downloadCsv("stats-history.csv", [
+      ["Delivered", "ID", "Title", "Package", "Weight"],
+      ...deliv.map((p) => [klDay(at(p)), p.code, p.title, mainPackage(c, p), weight(c, p)]),
+      [],
+      ["Pitch", "Title", "Package", "Outcome", ...(d.seeMoney ? ["Baseline cost"] : [])],
+      ...decided.map((p) => [p.code, p.title, mainPackage(c, p), p.pitch_stage, ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+    ]);
+  return (
+    <>
+      <FilterRow onDownload={download}>
+        <Field label="Product type">
+          <Select
+            size="sm"
+            searchable
+            searchPlaceholder="Search packages"
+            label="Product type"
+            value={type}
+            onChange={setType}
+            options={[{ value: "", label: "All types" }, ...[...c.packages].sort((a, b) => a.tier - b.tier).map((k) => ({ value: k.name, label: k.name, group: `Tier ${k.tier} · ${c.tiers[String(k.tier)] ?? ""}` }))]}
+            style={{ width: 240 }}
+          />
+        </Field>
+        <Field label="Delivered in">
+          <PeriodPicker label="Delivered in" value={period} onChange={setPeriod} years={dataYears(d)} allowAll />
+        </Field>
+      </FilterRow>
+      <div className="c-stats">
+        <div className="c-stat">
+          <span className="c-stat-label">Projects delivered</span>
+          <span className="c-stat-value">{deliv.length}</span>
+          <span className="c-stat-desc">{type ? `Main package ${type}` : "All product types"}, {periodLabel(period).toLowerCase() === "all time" ? "all time" : periodLabel(period)}</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Total weight</span>
+          <span className="c-stat-value">{deliv.reduce((s, p) => s + weight(c, p), 0)}</span>
+          <span className="c-stat-desc">Effort points delivered</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Average weight</span>
+          <span className="c-stat-value">{deliv.length ? Math.round((deliv.reduce((s, p) => s + weight(c, p), 0) / deliv.length) * 10) / 10 : 0}</span>
+          <span className="c-stat-desc">Per delivered project</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Gifted</span>
+          <span className="c-stat-value">{deliv.filter((p) => p.kind === "gifted").length}</span>
+          <span className="c-stat-desc">Of the delivered projects</span>
+        </div>
+      </div>
+      {groups.size > 0 && (
+        <BarChart
+          title="Delivered per month"
+          desc="Projects that reached the last stage, by month (matching the filters above)."
+          tableHead="Month"
+          labels={[...groups.keys()].reverse().map((mo) => `${MON[Number(mo.slice(5)) - 1]} ${mo.slice(2, 4)}`)}
+          series={[{ label: "Delivered", values: [...groups.values()].reverse().map((ps) => ps.length) }]}
+        />
+      )}
+      {[...groups.entries()].map(([mo, ps]) => (
+        <div key={mo} className="month">
+          <div className="month-h">
+            <span>
+              {MONTH[Number(mo.slice(5)) - 1].toUpperCase()} {mo.slice(0, 4)} · Total weight {ps.reduce((s, p) => s + weight(c, p), 0)}
+            </span>
+            <span>{ps.length} delivered</span>
+          </div>
+          {ps.map((p) => (
+            <div key={p.id} className="dv">
+              <button type="button" aria-expanded={!!open[p.id]} onClick={() => setOpen({ ...open, [p.id]: !open[p.id] })}>
+                <span className="meta">{p.code}</span>
+                <span className="t">{p.title}</span>
+                {p.kind === "gifted" && <span className="chip gift">Gifted</span>}
+                <span className="chip pkg">{mainPackage(c, p)}</span>
+                <WeightPill n={weight(c, p)} />
+                <span className="meta">{open[p.id] ? "▲" : "▼"}</span>
+              </button>
+              {open[p.id] && (
+                <div className="trail">
+                  <span className="label">Stage trail</span>
+                  {(byP.get(p.id) ?? []).map((m) => (
+                    <div key={m.id}>
+                      <span className="meta">{fmtTime(ms(m.moved_at))}</span>
+                      <span>
+                        {m.from_stage} → {m.to_stage} · {names(takenBy(db, m))}
+                        {m.lead_approved && <span className="lead"> Lead approved at checkpoint</span>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+      {!deliv.length && <div className="c-empty is-section"><h4>No deliveries match</h4><p>Try another product type or date range.</p></div>}
+      <h2 className="section-title">Pitch outcomes</h2>
+      <div className="stack-16">
+        <div className="c-stats">
+          <div className="c-stat">
+            <span className="c-stat-label">Win rate</span>
+            <span className="c-stat-value">{decided.length ? Math.round((won / decided.length) * 100) : 0}%</span>
+          </div>
+          <div className="c-stat" data-tone="good">
+            <span className="c-stat-label">Won</span>
+            <span className="c-stat-value">{won}</span>
+          </div>
+          <div className="c-stat" data-tone="bad">
+            <span className="c-stat-label">Lost</span>
+            <span className="c-stat-value">{decided.length - won}</span>
+          </div>
+          {d.seeMoney && (
+            <div className="c-stat">
+              <span className="c-stat-label">Total pitch cost</span>
+              <span className="c-stat-value">{rm(decided.reduce((s, p) => s + cost(d.money, p), 0))}</span>
+            </div>
+          )}
+        </div>
+        <div className="c-table-standalone-wrap c-table-scroll-x">
+          <table className="c-table c-table-standalone stats-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Title</th>
+                <th>Package</th>
+                <th>Outcome</th>
+                {d.seeMoney && <th style={{ textAlign: "right" }}>Baseline cost</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {decided.map((p) => (
+                <tr key={p.id}>
+                  <td className="meta">{p.code}</td>
+                  <td>
+                    <b>{p.title}</b>
+                  </td>
+                  <td>{mainPackage(c, p)}</td>
+                  <td>{p.pitch_stage === pitchWon(c) ? <span className="mg good">✓ Won</span> : <span className="mg bad">✗ Lost</span>}</td>
+                  {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Financials({ d }: { d: ProjectData }) {
+  const { c, db, money } = d;
+  const [r, setR] = useState<Period>({ kind: "all", from: "", to: "" });
+  const inP = (p: AiProject) => inRange(klDay(ms(p.created_at)), r.from, r.to);
+  const all = allProjects(db).filter(inP);
+  const com = all.filter((p) => p.kind === "project");
+  const gif = all.filter((p) => p.kind === "gifted");
+  const pit = all.filter((p) => p.kind === "pitch");
+  const rev = com.reduce((s, p) => s + price(db, p).value, 0);
+  const cst = com.reduce((s, p) => s + cost(money, p), 0);
+  const byType = new Map<string, { rev: number; cost: number }>();
+  for (const p of com) {
+    const t = byType.get(mainPackage(c, p)) ?? { rev: 0, cost: 0 };
+    t.rev += price(db, p).value;
+    t.cost += cost(money, p);
+    byType.set(mainPackage(c, p), t);
+  }
+  const types = [...byType.entries()].map(([t, v]) => ({ t, ...v, m: v.rev ? ((v.rev - v.cost) / v.rev) * 100 : 0 }));
+  const row = (p: AiProject) => {
+    const pr = price(db, p);
+    return (
+      <tr key={p.id}>
+        <td className="meta">{p.code}</td>
+        <td>
+          <b>{p.title}</b>
+        </td>
+        <td>{mainPackage(c, p)}</td>
+        <td className="meta">{p.kind === "pitch" ? p.pitch_stage : p.stage}</td>
+        <td style={{ textAlign: "right" }}>{rm(cost(money, p))}</td>
+        <td style={{ textAlign: "right" }}>
+          {p.kind !== "project" ? (
+            <span className="meta">—</span>
+          ) : (
+            <span className={cx("price-edit", pr.suggested && "default")} title={pr.suggested ? "Suggested: the sum of minimum prices. Type the real price." : "Selling price"}>
+              <NumberField value={pr.suggested ? null : pr.value} placeholder={String(pr.value)} allowBlank min={0} label={`Selling price for ${p.title}`} width={110} onSave={(v) => setPrice(p, v)} />
+            </span>
+          )}
+        </td>
+        <td style={{ textAlign: "right" }}>{p.kind === "project" ? <span className={cx("mg", marginClass(c, margin(db, p)))}>{margin(db, p).toFixed(1)}%</span> : <span className="meta">—</span>}</td>
+      </tr>
+    );
+  };
+  const download = () =>
+    downloadCsv("stats-financials.csv", [
+      ["ID", "Title", "Kind", "Type", "Stage", "Baseline cost", "Selling price", "Suggested price", "Margin %"],
+      ...all.map((p) => [p.code, p.title, p.kind, mainPackage(c, p), p.kind === "pitch" ? p.pitch_stage : p.stage, cost(money, p), p.kind === "project" ? price(db, p).value : "", p.kind === "project" && price(db, p).suggested ? "yes" : "", p.kind === "project" ? margin(db, p).toFixed(1) : ""]),
+    ]);
+  return (
+    <>
+      <FilterRow
+        onDownload={download}
+        note={<>Counts projects by the date they were created. Totals cover commercial projects only; the table shows all: {com.length} commercial, {gif.length} gifted, {pit.length} pitches. A grey price is the suggested one (the sum of minimum prices); type over it to set the real price.</>}
+      >
+        <Field label="Created in">
+          <PeriodPicker label="Created in" value={r} onChange={setR} years={dataYears(d)} allowAll />
+        </Field>
+      </FilterRow>
+      <div className="c-stats">
+        <div className="c-stat">
+          <span className="c-stat-label">Total revenue</span>
+          <span className="c-stat-value">{rm(rev)}</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Total cost</span>
+          <span className="c-stat-value">{rm(cst)}</span>
+        </div>
+        <div className="c-stat" data-tone="good">
+          <span className="c-stat-label">Gross margin</span>
+          <span className="c-stat-value">{rm(rev - cst)}</span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Avg margin %</span>
+          <span className="c-stat-value">{com.length ? avg(com.map((p) => margin(db, p))).toFixed(1) : "0.0"}%</span>
+          <span className="c-stat-desc">Average of each project&apos;s margin</span>
+        </div>
+      </div>
+      <div className="c-banner c-banner-neutral">
+        <Gift className="icon" weight="fill" />
+        <div className="body">
+          <p className="message">
+            <b>{gif.length} gifted projects</b>: goodwill cost absorbed {rm(gif.reduce((s, p) => s + cost(money, p), 0))} (left out of the margin above).
+          </p>
+        </div>
+      </div>
+      <div className="c-banner c-banner-info">
+        <PresentationChart className="icon" weight="fill" />
+        <div className="body">
+          <p className="message">
+            <b>{pit.length} pitches</b>: estimated value {rm(pit.reduce((s, p) => s + minPrice(money, p), 0))} at minimum prices (left out of revenue above).
+          </p>
+        </div>
+      </div>
+      {types.length > 0 && (
+        <div className="chart-grid two">
+          <BarChart
+            title="Revenue and cost by product type"
+            desc="Commercial projects, grouped by their main package."
+            horizontal
+            tableHead="Product type"
+            labels={[...types].sort((a, b) => b.rev - a.rev).map((x) => x.t)}
+            series={[
+              { label: "Revenue", values: [...types].sort((a, b) => b.rev - a.rev).map((x) => Math.round(x.rev)) },
+              { label: "Cost", values: [...types].sort((a, b) => b.rev - a.rev).map((x) => Math.round(x.cost)) },
+            ]}
+            format={rmShort}
+          />
+          <BarChart
+            title="Margin by product type"
+            desc={`Margin colours in the table: green from ${c.marginGood}%, amber from ${c.marginMid}%.`}
+            horizontal
+            tableHead="Product type"
+            labels={[...types].sort((a, b) => b.m - a.m).map((x) => x.t)}
+            series={[{ label: "Margin", values: [...types].sort((a, b) => b.m - a.m).map((x) => Math.round(x.m * 10) / 10) }]}
+            format={(n) => `${n}%`}
+          />
+        </div>
+      )}
+      <div className="c-table-standalone-wrap c-table-scroll-x">
+        <table className="c-table c-table-standalone stats-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Title</th>
+              <th>Type</th>
+              <th>Stage</th>
+              <th style={{ textAlign: "right" }}>Baseline cost</th>
+              <th style={{ textAlign: "right" }}>Selling price (RM)</th>
+              <th style={{ textAlign: "right" }}>Margin %</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="grp">
+              <td colSpan={7}>Commercial · {com.length}</td>
+            </tr>
+            {com.map(row)}
+            <tr className="grp">
+              <td colSpan={7}>Gifted · {gif.length}</td>
+            </tr>
+            {gif.map(row)}
+            <tr className="grp">
+              <td colSpan={7}>Pitches · {pit.length}</td>
+            </tr>
+            {pit.map(row)}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+

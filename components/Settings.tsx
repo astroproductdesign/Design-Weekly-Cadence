@@ -1,14 +1,13 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowCounterClockwise, CaretDown, Kanban, PencilSimple, Plus, PushPin, Trash, UploadSimple, Users, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, CaretDown, PencilSimple, Plus, PushPin, Trash, UploadSimple, X } from "@phosphor-icons/react";
 import { resetDemoData } from "@/lib/backend/demo";
 import { PROJECT_COLORS } from "@/lib/colors";
 import { imageToDataUrl } from "@/lib/image";
 import { allPeople, byOrder } from "@/lib/queries";
 import { deleteRow, getCurrentPersonId, insertRow, newId, patchRow, restoreRow, useStore } from "@/lib/store";
 import type { DB, Person, Project, Role } from "@/lib/types";
-import { setUI } from "@/lib/ui-store";
 import { Select } from "./fields";
 import { showToast } from "./Toaster";
 import { Avatar, cx, firstName, Logo } from "./ui";
@@ -137,18 +136,17 @@ function ConfirmRemove({ text, onCancel, onConfirm }: { text: string; onCancel: 
 const cardsFor = (db: DB, test: (u: DB["updates"][string]) => boolean) => Object.values(db.updates).filter(test).length;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function Settings() {
+/** Today's settings, now panels on the Settings page: People, and the weekly board's Teams (lanes). */
+export function BoardSettings({ tab }: { tab: "projects" | "people" }) {
   const db = useStore((s) => s.db);
   const mode = useStore((s) => s.mode);
   const authOn = useStore((s) => s.authOn);
   const [email, setEmail] = useState("");
-  const [tab, setTab] = useState<"projects" | "people">("projects");
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [confirming, setConfirming] = useState<string | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
-  const close = () => setUI({ settings: false });
 
   const tops = Object.values(db.projects).filter((p) => !p.parent_id).sort(byOrder);
   const childrenOf = (id: string) => Object.values(db.projects).filter((c) => c.parent_id === id).sort(byOrder);
@@ -181,9 +179,9 @@ export function Settings() {
       showToast(`${clean} added. Pick a colour and upload a logo.`);
     } else {
       const mail = email.trim().toLowerCase();
-      if (authOn && !/^[^\s@]+@astro\.com\.my$/.test(mail)) return showToast("Add their work email (@astro.com.my) so they can sign in.");
-      if (authOn && people.some((p) => p.email?.toLowerCase() === mail)) return showToast("Someone already has that email.");
-      insertRow("people", { id: newId(), name: clean, avatar_url: null, blob_color: null, role, active: true, sort_order: people.length + 1, email: authOn ? mail : null });
+      if ((authOn || mail) && !/^[^\s@]+@astro\.com\.my$/.test(mail)) return showToast("Add their work email (@astro.com.my) so they can sign in.");
+      if (mail && people.some((p) => p.email?.toLowerCase() === mail)) return showToast("Someone already has that email.");
+      insertRow("people", { id: newId(), name: clean, avatar_url: null, blob_color: null, role, active: true, sort_order: people.length + 1, email: mail || null });
       showToast(`${firstName(clean)} added`);
     }
     setName("");
@@ -221,33 +219,15 @@ export function Settings() {
 
   return (
     <>
-      <div className="scrim" onClick={close} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Settings" onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && close()}>
-        <div className="drawer-head">
-          <h2>Settings</h2>
-          <button type="button" className="icon-btn" style={{ marginLeft: "auto" }} aria-label="Close settings" onClick={close}>
-            <X />
-          </button>
-        </div>
-        <div style={{ padding: "0 24px 12px" }}>
-          <div className="seg">
-            <button type="button" aria-pressed={tab === "projects"} onClick={() => setTab("projects")}>
-              <Kanban /> Projects
-            </button>
-            <button type="button" aria-pressed={tab === "people"} onClick={() => setTab("people")}>
-              <Users /> People
-            </button>
-          </div>
-        </div>
-        <div className="drawer-body">
+      <div className="set-panel">
           <form className="set-add" onSubmit={add}>
-            <p className="label">{tab === "projects" ? "Add a project" : "Add a person"}</p>
+            <p className="label">{tab === "projects" ? "Add a team" : "Add a person"}</p>
             <div className="set-add-row">
               <input
                 className="field"
                 style={{ flex: "2 1 160px" }}
-                placeholder={tab === "projects" ? "Project name" : "Their name"}
-                aria-label={tab === "projects" ? "New project name" : "New person's name"}
+                placeholder={tab === "projects" ? "Team name" : "Their name"}
+                aria-label={tab === "projects" ? "New team name" : "New person's name"}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -265,8 +245,8 @@ export function Settings() {
               ) : (
                 <Select label="Role" value={role} onChange={setRole} options={ROLES} style={{ flex: "1 1 120px", width: "auto" }} />
               )}
-              {tab === "people" && authOn && (
-                <input className="field" type="email" style={{ flex: "2 1 180px" }} placeholder="name@astro.com.my" aria-label="Their work email (the sign-in code goes here)" value={email} onChange={(e) => setEmail(e.target.value)} />
+              {tab === "people" && (
+                <input className="field" type="email" style={{ flex: "2 1 180px" }} placeholder={authOn ? "name@astro.com.my" : "name@astro.com.my (optional)"} aria-label="Their work email (the sign-in code goes here)" value={email} onChange={(e) => setEmail(e.target.value)} />
               )}
               <button className="btn btn-primary" style={{ height: 40 }} disabled={!name.trim() || (tab === "people" && authOn && !email.trim())}>
                 <Plus weight="bold" /> Add
@@ -276,9 +256,6 @@ export function Settings() {
 
           {tab === "projects" ? (
             <>
-              <p className="meta" style={{ margin: "8px 0 4px" }}>
-                Click a tile to upload a logo. The colour shows as a band on the side of each card. The pin keeps an ongoing project on the board even in weeks with no cards.
-              </p>
               {liveProjects.map((p) => {
                 const kids = p.parent_id ? 0 : childrenOf(p.id).filter((c) => !c.archived).length;
                 const n = projectCards(p);
@@ -289,7 +266,7 @@ export function Settings() {
                         <Logo project={p} size={40} />
                       </ImageUpload>
                       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-                        <NameInput value={p.name} label="Project name" onSave={(v) => patchRow("projects", p.id, { name: v })} />
+                        <NameInput value={p.name} label="Team name" onSave={(v) => patchRow("projects", p.id, { name: v })} />
                         <NameInput value={p.short_name ?? ""} label="Short name" small onSave={(v) => patchRow("projects", p.id, { short_name: v })} />
                       </div>
                       {p.logo_url && (
@@ -309,7 +286,7 @@ export function Settings() {
                           <PushPin weight={p.pinned ? "fill" : "regular"} />
                         </button>
                       )}
-                      <button type="button" className="icon-btn sm" aria-label={`Remove ${p.name}`} title="Remove project" onClick={() => setConfirming(p.id)}>
+                      <button type="button" className="icon-btn sm" aria-label={`Remove ${p.name}`} title="Remove team" onClick={() => setConfirming(p.id)}>
                         <Trash />
                       </button>
                     </div>
@@ -330,7 +307,7 @@ export function Settings() {
                     </div>
                     {confirming === p.id && (
                       <ConfirmRemove
-                        text={`Remove ${p.name}${kids ? ` and its ${plural(kids, "sub-project")}` : ""}? ${n ? `Its ${plural(n, "card")} stay in past weeks.` : "It has no cards yet."}`}
+                        text={`Remove ${p.name}${kids ? ` and its ${plural(kids, "sub-team")}` : ""}? ${n ? `Its ${plural(n, "card")} stay in past weeks.` : "It has no cards yet."}`}
                         onCancel={() => setConfirming(null)}
                         onConfirm={() => removeProject(p)}
                       />
@@ -351,17 +328,15 @@ export function Settings() {
                     </ImageUpload>
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
                       <NameInput value={p.name} label="Name" onSave={(v) => patchRow("people", p.id, { name: v })} />
-                      {authOn && (
-                        <EmailEdit
-                          person={p}
-                          onSave={(mail) => {
-                            if (people.some((o) => o.id !== p.id && o.email?.toLowerCase() === mail)) return "Someone already has that email.";
-                            patchRow("people", p.id, { email: mail });
-                            showToast(`${firstName(p.name)}'s email updated. They'll sign in with a code sent there.`);
-                            return null;
-                          }}
-                        />
-                      )}
+                      <EmailEdit
+                        person={p}
+                        onSave={(mail) => {
+                          if (people.some((o) => o.id !== p.id && o.email?.toLowerCase() === mail)) return "Someone already has that email.";
+                          patchRow("people", p.id, { email: mail });
+                          showToast(`${firstName(p.name)}'s email updated.${authOn ? " They'll sign in with a code sent there." : ""}`);
+                          return null;
+                        }}
+                      />
                     </div>
                     <Select size="sm" label={`Role for ${p.name}`} value={p.role} onChange={(r) => patchRow("people", p.id, { role: r })} options={ROLES} style={{ width: 140, flex: "none" }} />
                     <button type="button" className="icon-btn sm" aria-label={`Remove ${p.name}`} title="Remove person" onClick={() => setConfirming(p.id)}>
@@ -435,24 +410,21 @@ export function Settings() {
             </div>
           )}
 
-          <p className="meta" style={{ marginTop: 12 }}>
-            Removing hides a project or person from the board and the name picker. Their cards stay in past weeks, and you can restore them any time.
-          </p>
           {mode === "demo" && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ justifySelf: "start", marginTop: 8 }}
-              onClick={() => {
-                resetDemoData();
-                window.location.reload();
-              }}
-            >
-              <ArrowCounterClockwise /> Reset sample data
-            </button>
+            <div className="set-foot">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  resetDemoData();
+                  window.location.reload();
+                }}
+              >
+                <ArrowCounterClockwise /> Reset sample data
+              </button>
+            </div>
           )}
-        </div>
-      </aside>
+      </div>
     </>
   );
 }

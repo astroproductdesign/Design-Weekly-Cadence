@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { emptyDB, TABLES, type TableName, type Tables } from "../types";
+import { emptyDB, OPTIONAL_TABLES, TABLES, type TableName, type Tables } from "../types";
 import type { Backend, Change, LoginPerson } from "./types";
 
 export function createSupabaseBackend(url: string, anonKey: string, requireLogin = false): Backend {
@@ -13,8 +13,11 @@ export function createSupabaseBackend(url: string, anonKey: string, requireLogin
     if (error) throw new Error(`${what}: ${error.message}`);
   };
 
+  const missing = new Set<TableName>();
+
   return {
     mode: "supabase",
+    missing,
 
     auth: requireLogin
       ? {
@@ -55,6 +58,13 @@ export function createSupabaseBackend(url: string, anonKey: string, requireLogin
               .from(table)
               .select("*")
               .range(from, from + pageSize - 1);
+            // A Projects table that hasn't been set up yet (supabase/projects.sql) just loads empty.
+            if (error && OPTIONAL_TABLES.has(table)) {
+              // No access (money) comes back empty, not as an error; an error here means the table isn't there.
+              missing.add(table);
+              break;
+            }
+            if (!error) missing.delete(table);
             fail(`Loading ${table}`, error);
             for (const row of data ?? []) (db[table] as Record<string, unknown>)[row.id] = row;
             if (!data || data.length < pageSize) break;

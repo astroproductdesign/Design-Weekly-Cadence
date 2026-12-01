@@ -25,7 +25,7 @@ function cardLine(db: DB, c: BoardCard, n: number): string {
 
 /** Full sprint summary as Markdown (Slack-friendly). */
 export function buildSprintSummary(db: DB, n: number, opts: { appUrl?: string } = {}): string {
-  const lines: string[] = [`*Design Cadence · ${weekLabel(n)} · ${sprintRangeLabel(n)}*`, ""];
+  const lines: string[] = [`*Design team · ${weekLabel(n)} · ${sprintRangeLabel(n)}*`, ""];
 
   const dates = importantItems(db, n);
   if (dates.length) {
@@ -71,5 +71,5 @@ export function buildSprintSummary(db: DB, n: number, opts: { appUrl?: string } 
 /** Friendly nudge for someone who hasn't updated yet (for a Monday reminder later). */
 export function buildReminderMessage(db: DB, personId: string, n: number, link: string): string {
   const name = firstName(personName(db, personId));
-  return `Hi ${name}! Quick nudge to add your Design Cadence cards for ${weekLabel(n)} (${sprintRangeLabel(n)}) before Tuesday's check-in. Takes 2 minutes: ${link}`;
+  return `Hi ${name}! Quick nudge to add your weekly cards for ${weekLabel(n)} (${sprintRangeLabel(n)}) before Tuesday's check-in. Takes 2 minutes: ${link}`;
 }

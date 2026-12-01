@@ -29,6 +29,22 @@ begin
   end loop;
 end $$;
 
+-- Projects (supabase/projects.sql), if they've been set up: the same team-only access.
+-- Their money tables already have their own lock.
+do $$
+declare t text;
+begin
+  foreach t in array array['ai_projects', 'ai_project_moves', 'ai_project_comments'] loop
+    if to_regclass(t) is not null then
+      execute format('drop policy if exists "open access" on %I', t);
+      execute format('drop policy if exists "team access" on %I', t);
+      execute format(
+        'create policy "team access" on %I for all to authenticated using (public.current_person() is not null) with check (public.current_person() is not null)',
+        t);
+    end if;
+  end loop;
+end $$;
+
 -- People: everyone signed in can read. Only the design lead and admins add, remove or change roles.
 -- Anyone can edit their own row (colour, photo).
 drop policy if exists "team read" on people;

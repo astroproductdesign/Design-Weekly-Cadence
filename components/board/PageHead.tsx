@@ -41,10 +41,10 @@ export function PageHead() {
           </h1>
           {!history && !future && (
             <div className="progress">
-              <div className="meter" role="img" aria-label={`${pct}% of your usual projects updated`}>
+              <div className="meter" role="img" aria-label={`${pct}% of your usual teams updated`}>
                 <i style={{ width: `${pct}%` }} />
               </div>
-              <span className="meta">{usual.length ? `${updated} of ${usual.length} usual projects updated` : `${mine.length} cards so far`}</span>
+              <span className="meta">{usual.length ? `${updated} of ${usual.length} usual teams updated` : `${mine.length} cards so far`}</span>
             </div>
           )}
         </div>

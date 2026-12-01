@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
-// Everything now lives on one board at "/". Old links keep working.
-const OLD_ROUTES = ["/me", "/actions", "/present", "/settings", "/lead"];
+// The weekly board lives at "/". Old links to pages it replaced keep working.
+const OLD_ROUTES = ["/me", "/actions", "/present", "/lead"];
 
 const nextConfig: NextConfig = {
   async redirects() {

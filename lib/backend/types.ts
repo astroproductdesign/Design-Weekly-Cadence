@@ -23,6 +23,8 @@ export interface AuthApi {
  */
 export interface Backend {
   mode: "supabase" | "demo";
+  /** Tables the database doesn't have yet (Projects before supabase/projects.sql is run). */
+  missing: Set<TableName>;
   auth?: AuthApi;
   loadAll(): Promise<DB>;
   upsert<T extends TableName>(table: T, row: Tables[T], opts?: { ignoreDuplicates?: boolean }): Promise<void>;

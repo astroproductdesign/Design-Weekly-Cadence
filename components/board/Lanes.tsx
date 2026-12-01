@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CaretDown, PauseCircle, Plus } from "@phosphor-icons/react";
 import { COL_META, COLS, isOnHold, type BoardCard, type Col } from "@/lib/board";
 import type { Person, Project } from "@/lib/types";
@@ -38,6 +39,14 @@ export function Cell({ lane, col, cards, canAdd }: { lane: string; col: Col; car
           <div className="task-label">
               {group === "person" && <span className="task-proj">{db.projects[g.cards[0].u.project_id]?.short_name || db.projects[g.cards[0].u.project_id]?.name}</span>}
               <span className="task-name">{db.tasks[g.taskId]?.title}</span>
+              {(() => {
+                const ap = db.ai_projects[db.tasks[g.taskId]?.ai_project_id ?? ""];
+                return ap ? (
+                  <Link href="/projects" onClick={() => setUI({ openProject: ap.id })} className="task-link" title={`Linked to ${ap.code} · ${ap.title}. Open the project.`}>
+                    {ap.code}
+                  </Link>
+                ) : null;
+              })()}
               {new Set(g.cards.map((c) => c.u.person_id)).size > 1 && <span className="shared">shared</span>}
               {canAdd && !history && (
                 <button

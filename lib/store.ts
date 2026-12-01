@@ -10,7 +10,9 @@ import { emptyDB, type DB, type Person, type TableName, type Tables } from "./ty
 
 const PERSON_KEY = "cadence-person";
 
-const AUDITED = new Set<TableName>(["people", "projects", "tasks", "updates", "important_dates", "action_items"]);
+const AUDITED = new Set<TableName>(["people", "projects", "tasks", "updates", "important_dates", "action_items", "ai_projects", "ai_project_comments"]);
+/** Tables that only record who changed a row last (no created_*). */
+const STAMPED = new Set<TableName>(["settings", "ai_project_prices", "ai_money"]);
 
 type State = {
   ready: boolean;
@@ -31,6 +33,8 @@ type State = {
   connection: "connecting" | "live" | "offline";
   /** New cards and tasks whose save failed: kept on screen with a Retry instead of vanishing on the next reload. */
   unsaved: Record<string, { table: "updates" | "tasks"; error: string }>;
+  /** Projects is set up in the database (supabase/projects.sql has been run). */
+  projectsReady: boolean;
 };
 
 let backend: Backend | null = null;
@@ -50,6 +54,7 @@ export const useStore = create<State>(() => ({
   saveError: null,
   connection: "connecting",
   unsaved: {},
+  projectsReady: true,
 }));
 
 const set = useStore.setState;
@@ -94,7 +99,7 @@ function applyRemote(change: Change) {
       const merged = { ...local, ...change.row } as Tables[TableName] & { images?: string[] | null };
       // The column can't legitimately be empty-null, so a null or missing value means "not sent", not "cleared" ([] is cleared).
       const had = (local as { images?: string[] }).images;
-      if (change.table === "updates" && had && !merged.images) merged.images = had;
+      if ((change.table === "updates" || change.table === "ai_project_comments") && had && !merged.images) merged.images = had;
       change = { ...change, row: merged as Tables[TableName] };
     }
   }
@@ -129,6 +134,11 @@ async function resync() {
   } catch {
     // Still offline; the next reconnect tries again.
   }
+}
+
+/** Fetch everything again (after a change made on the server, like an import). */
+export function reloadAll() {
+  return resync();
 }
 
 function pickBackend(): Backend {
@@ -193,7 +203,7 @@ export async function initStore() {
     }
     const db = await backend.loadAll();
     if (await removedFromTeam(db)) return;
-    set({ db });
+    set({ db, projectsReady: !backend.missing.has("ai_projects") });
     let wasLive = false;
     unsubscribe = backend.subscribe(applyRemote, (status) => {
       set({ connection: status });
@@ -344,7 +354,11 @@ export function insertRow<T extends TableName>(table: T, row: NewRow<T>): Tables
   const full = (
     AUDITED.has(table)
       ? { created_at: now, ...row, updated_at: now, created_by: me, updated_by: me }
-      : { created_at: now, ...row }
+      : STAMPED.has(table)
+        ? { ...row, updated_at: now, updated_by: me }
+        : table === "ai_project_moves"
+          ? { created_at: now, created_by: me, ...row }
+          : { created_at: now, ...row }
   ) as Tables[T];
   applyChange({ table, type: "upsert", row: full });
   void track(table, (full as { id: string }).id, () => backend!.upsert(table, full), { after: needs(table, full), insert: true });
@@ -356,7 +370,7 @@ export function patchRow<T extends TableName>(table: T, id: string, patch: Parti
   const existing = get().db[table][id];
   if (!existing) return;
   const stamped: Partial<Tables[T]> =
-    AUDITED.has(table) || table === "settings"
+    AUDITED.has(table) || STAMPED.has(table)
       ? { ...patch, updated_at: new Date().toISOString(), updated_by: getCurrentPersonId() }
       : patch;
   applyChange({ table, type: "upsert", row: { ...existing, ...stamped } as Tables[T] });

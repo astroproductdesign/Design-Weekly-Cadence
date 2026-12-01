@@ -256,7 +256,7 @@ export function Present() {
         )}
         {s.k === "project" && (
           <>
-            <p className="label">Project</p>
+            <p className="label">Team</p>
             <h1>
               <Logo project={s.p} size={60} />
               {s.p.name}

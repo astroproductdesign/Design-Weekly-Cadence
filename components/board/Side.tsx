@@ -160,7 +160,7 @@ export function DateForm({ d, onDone }: { d?: ImportantDate; onDone?: () => void
         <DatePicker size="sm" label="Date (optional)" placeholder="No date (note)" value={date || null} onChange={(v) => setDate(v ?? "")} />
         <Select
           size="sm"
-          label="Project"
+          label="Team"
           value={projectId}
           onChange={setProjectId}
           options={[
