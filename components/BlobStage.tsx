@@ -8,6 +8,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ArrowCounterClockwise } from "@phosphor-icons/react";
 import { blobOf } from "./Blob";
 import type { Person } from "@/lib/types";
 
@@ -17,7 +18,7 @@ type Drag = { i: number; ox: number; oy: number; sx: number; sy: number; lx: num
 
 const LEAD = ["Okay team, quick sync!", "This one’s up next.", "Who’s free to take it?", "Nice work this week!", "Let’s keep it moving.", "Check-in Tuesday, yes?"];
 const CHAT = ["Ooh, nice.", "Same!", "Hmm…", "Coffee after?", "Love that.", "…", "Did you see the new one?", "Ha!"];
-const POKE = ["Coffee first.", "Ship it!", "One more round of feedback?", "Is it Tuesday yet?", "Pixel-perfect, promise.", "Hi there!", "Make the logo bigger?", "Lunch?", "Put me down!"];
+const POKE = ["Coffee first.", "Ship it!", "One more round of feedback?", "Is it Tuesday yet?", "Pixel-perfect, promise.", "Hi there!", "Make the logo bigger?", "Lunch?"];
 const GRAVITY = 0.9;
 const MAX_THROW = 38;
 
@@ -86,6 +87,8 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
   const [poke, setPoke] = useState<{ i: number; line: string } | null>(null);
   const pokes = useRef(0);
   const [hover, setHover] = useState(-1);
+  // Briefly true after "Line them back up", so everyone glides home instead of jumping.
+  const [homing, setHoming] = useState(false);
 
   const measure = useCallback(() => {
     const stage = stageRef.current;
@@ -255,9 +258,16 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
     redraw();
   };
   const lineUp = () => {
+    drag.current = null;
     bodies.current = layout.homes.map((spot) => ({ x: spot.x, y: spot.y, vx: 0, vy: 0, rot: 0, free: false }));
+    setHoming(true);
     redraw();
   };
+  useEffect(() => {
+    if (!homing) return;
+    const t = setTimeout(() => setHoming(false), 650);
+    return () => clearTimeout(t);
+  }, [homing]);
 
   if (!n || !layout.sizes.length || snap.bodies.length !== n) return null;
   const anyFree = snap.bodies.some((b) => b.free);
@@ -267,15 +277,16 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
   const slot = layout.slot!;
 
   return (
-    <div className="blob-stage">
-      <p className="bs-hint" style={{ left: slot.left, top: slot.bottom + 10, width: slot.width }}>
-        {anyFree ? "They’ll be fine. Probably." : "Psst: poke one, or grab one and throw it."}
-      </p>
-      {anyFree && (
-        <button type="button" className="btn btn-secondary btn-sm bs-lineup" style={{ left: slot.right, top: slot.bottom + 4 }} onClick={lineUp}>
-          Line them back up
-        </button>
-      )}
+    <div className={`blob-stage${homing ? " homing" : ""}`}>
+      <div className="bs-foot" style={{ left: slot.left, top: slot.bottom + 4, width: slot.width }}>
+        <p className="bs-hint">{anyFree ? "They’ll be fine. Probably." : "Psst: poke one, or grab one and throw it."}</p>
+        {anyFree && (
+          <button type="button" className="btn btn-ghost btn-sm bs-lineup" onClick={lineUp}>
+            <ArrowCounterClockwise weight="bold" aria-hidden />
+            Line them back up
+          </button>
+        )}
+      </div>
       {order.map((p, i) => {
         const b = snap.bodies[i];
         const z = layout.sizes[i];
@@ -291,8 +302,10 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
           if (role.kind === "chat" && ph === 2 + ((role.pair ?? 0) % 2) && role.speaks === round % 2) scene = CHAT[(round + (role.pair ?? 0) * 3 + i) % CHAT.length];
         }
         const poked = poke?.i === i;
-        const bubble = flying ? "Wheee!" : poked ? poke.line : scene;
-        const pose = flying ? "cheer" : poked ? "wave" : inScene && role.kind === "lead" ? "point" : "idle";
+        // Picked up or sent flying: scared until it lands.
+        const scared = held || flying;
+        const bubble = held ? "Put me down!" : flying ? "Aaaah!" : poked ? poke.line : scene;
+        const pose = scared ? "cheer" : poked ? "wave" : inScene && role.kind === "lead" ? "point" : "idle";
         const arms: string[] = [...ARMS[pose]];
         const gesture = inScene && role.extra === "gesture" && pose === "idle";
         if (gesture) arms[1] = GESTURE;
@@ -311,6 +324,7 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
           kind === "nod" ? "r-nod" : "",
           kind === "chat" ? `r-lean-${role.lean}` : "",
           gesture ? "r-gesture" : "",
+          scared ? "scared" : "",
         ]
           .filter(Boolean)
           .join(" ");
@@ -342,12 +356,6 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
             >
               <svg className={cls} viewBox="0 0 100 124" width={z.w} height={z.h} aria-hidden style={{ ["--d" as string]: `${-((i * 0.73) % 3.4)}s` }}>
                 <g className="fig">
-                  {pose === "cheer" && (
-                    <>
-                      <path d="M4 8 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="var(--p-amber)" />
-                      <path d="M95 6 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6 -4 -4 -1.6 4 -1.6z" fill="var(--p-salmon)" />
-                    </>
-                  )}
                   <g className="parm">
                     <path d={arms[0]} {...line} />
                   </g>
@@ -364,12 +372,27 @@ export function BlobStage({ people, holiday, stageRef, homeRef }: { people: Pers
                         <circle cx="50" cy="-10" r="4" fill="var(--p-amber)" stroke="var(--blob-ink)" strokeWidth={2} />
                       </>
                     )}
-                    <g className="eyes">
-                      <circle cx={43 + dx} cy={eyeY + dy} r="2.8" fill="var(--blob-ink)" />
-                      <circle cx={57 + dx} cy={eyeY + dy} r="2.8" fill="var(--blob-ink)" />
-                    </g>
-                    <path d={v % 2 === 0 ? "M38 28 l7 -1.6" : "M55 26.4 l7 1.6"} {...line} />
-                    <path d={scene ? "M45 45 Q50 51 55 45 Q50 48 45 45" : pose === "cheer" || pose === "wave" || v % 3 === 1 ? "M43 44 Q50 52 57 44" : "M44.5 44 Q50 49 55.5 44"} {...line} />
+                    {scared ? (
+                      <>
+                        {/* Wide eyes, worried brows, a small open "oh", and a sweat drop. */}
+                        <circle cx="42" cy="36" r="5" fill="#fff" stroke="var(--blob-ink)" strokeWidth={2} />
+                        <circle cx="58" cy="36" r="5" fill="#fff" stroke="var(--blob-ink)" strokeWidth={2} />
+                        <circle cx="42" cy="36.5" r="1.9" fill="var(--blob-ink)" />
+                        <circle cx="58" cy="36.5" r="1.9" fill="var(--blob-ink)" />
+                        <path d="M35 27.5 L44 25 M56 25 L65 27.5" {...line} />
+                        <ellipse cx="50" cy="48.5" rx="3.6" ry="4.6" fill="var(--blob-ink)" />
+                        <path d="M75 20 q4 6 0 9 q-4 -3 0 -9z" fill="#CFF4FF" stroke="var(--blob-ink)" strokeWidth={1.6} strokeLinejoin="round" />
+                      </>
+                    ) : (
+                      <>
+                        <g className="eyes">
+                          <circle cx={43 + dx} cy={eyeY + dy} r="2.8" fill="var(--blob-ink)" />
+                          <circle cx={57 + dx} cy={eyeY + dy} r="2.8" fill="var(--blob-ink)" />
+                        </g>
+                        <path d={v % 2 === 0 ? "M38 28 l7 -1.6" : "M55 26.4 l7 1.6"} {...line} />
+                        <path d={scene ? "M45 45 Q50 51 55 45 Q50 48 45 45" : pose === "wave" || v % 3 === 1 ? "M43 44 Q50 52 57 44" : "M44.5 44 Q50 49 55.5 44"} {...line} />
+                      </>
+                    )}
                   </g>
                   {kind === "notes" && (
                     <>
