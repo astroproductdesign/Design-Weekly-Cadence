@@ -32,7 +32,7 @@ export function saveDiscord(patch: Partial<DiscordConfig>) {
  * Ask for an update to be posted. Waits a moment so the change has reached the
  * database first. Quiet on failure: a post never gets in the way of the work.
  */
-export function notifyDiscord(type: "move" | "new" | "pitch", id: string) {
+export function notifyDiscord(type: "move" | "new" | "pitch" | "drop", id: string) {
   if (!connected() || !cfg().on || useStore.getState().mode !== "supabase") return;
   setTimeout(() => void call("POST", { type, id }), 2500);
 }

@@ -142,6 +142,11 @@ export function trackerToRows(data: TrackerProject[], db: DB, prefix = "PROJ-"):
       last_log_at: t.last_log_at,
       team_id: before?.team_id ?? null,
       archived: false,
+      // The tracker has no Dropped: a drop made here survives a re-import.
+      dropped_at: before?.dropped_at ?? null,
+      dropped_by: before?.dropped_by ?? null,
+      drop_reason: before?.drop_reason ?? null,
+      drop_note: before?.drop_note ?? null,
       created_at: t.created_at,
       updated_at: now,
       created_by: before?.created_by ?? null,

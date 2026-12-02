@@ -42,8 +42,9 @@ export function Cell({ lane, col, cards, canAdd }: { lane: string; col: Col; car
               {(() => {
                 const ap = db.ai_projects[db.tasks[g.taskId]?.ai_project_id ?? ""];
                 return ap ? (
-                  <Link href="/projects" onClick={() => setUI({ openProject: ap.id })} className="task-link" title={`Linked to ${ap.code} · ${ap.title}. Open the project.`}>
+                  <Link href="/projects" onClick={() => setUI({ openProject: ap.id })} className={cx("task-link", ap.dropped_at && "dropped")} title={`Linked to ${ap.code} · ${ap.title}${ap.dropped_at ? " (dropped)" : ""}. Open the project.`}>
                     {ap.code}
+                    {ap.dropped_at ? " · Dropped" : ""}
                   </Link>
                 ) : null;
               })()}

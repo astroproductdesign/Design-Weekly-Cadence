@@ -49,6 +49,10 @@ export function createProject(input: {
     last_log_at: null,
     team_id: null,
     archived: false,
+    dropped_at: null,
+    dropped_by: null,
+    drop_reason: null,
+    drop_note: null,
   });
   notifyDiscord("new", row.id);
   return row;
@@ -73,6 +77,17 @@ export function moveProject(p: AiProject, to: string, takenBy: string[], leadApp
   });
   patchRow("ai_projects", p.id, { stage: to, stage_entered_at: now, assignee_ids: takenBy, assignee_names: [], stuck_note: null, stuck_note_at: null });
   notifyDiscord("move", move.id);
+}
+
+/** Drop part-way: a preset reason and a note are both required by the form. The stage is kept, so it can be restored. */
+export function dropProject(p: AiProject, reason: string, note: string) {
+  patchRow("ai_projects", p.id, { dropped_at: new Date().toISOString(), dropped_by: getCurrentPersonId(), drop_reason: reason, drop_note: note.trim(), stuck_note: null, stuck_note_at: null });
+  notifyDiscord("drop", p.id);
+}
+
+/** Back to the stage it was dropped from. Counts as fresh activity, so it isn't stuck straight away. */
+export function restoreProject(p: AiProject) {
+  patchRow("ai_projects", p.id, { dropped_at: null, dropped_by: null, drop_reason: null, drop_note: null, stage_entered_at: new Date().toISOString() });
 }
 
 export function setPitchStage(p: AiProject, stage: string) {

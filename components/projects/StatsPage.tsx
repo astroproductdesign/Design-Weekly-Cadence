@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ChartBar, CheckCircle, ClockCounterClockwise, Warning, CurrencyCircleDollar, DownloadSimple, Gift, Lock, PresentationChart, UsersThree } from "@phosphor-icons/react";
+import { ChartBar, CheckCircle, MinusCircle, ClockCounterClockwise, Warning, CurrencyCircleDollar, DownloadSimple, Gift, Lock, PresentationChart, UsersThree } from "@phosphor-icons/react";
 import { PeriodPicker, periodLabel, Select, yearPeriod, type Period } from "../fields";
 import { setPrice } from "@/lib/project-actions";
 import {
   allProjects,
+  droppedFrom,
+  droppedProjects,
+  everyProject,
   cost,
   dayStart,
   DAY,
@@ -40,7 +43,9 @@ import type { AiProject } from "@/lib/types";
 import { BarChart } from "./Charts";
 import { cx } from "../ui";
 import { downloadCsv, Lockbox, WeightPill, NotSetUp, NumberField, useProjectData, WhoAvatar, type ProjectData } from "./common";
-import { HandoverDialog, ReasonDialog, requestMove, type Handover } from "./Dialogs";
+import { DropDialog, HandoverDialog, ReasonDialog, requestMove, type Handover } from "./Dialogs";
+import { restoreProject } from "@/lib/project-actions";
+import { showToast } from "../Toaster";
 import { ProjectDrawer } from "./ProjectDrawer";
 
 type Tab = "overview" | "team" | "history" | "financials";
@@ -93,6 +98,7 @@ export function StatsPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [handover, setHandover] = useState<Handover | null>(null);
   const [reason, setReason] = useState<string | null>(null);
+  const [dropping, setDropping] = useState<string | null>(null);
   if (!d.ready) return <div className="wrap xp"><NotSetUp /></div>;
   if (!d.me) return null;
   if (!d.seeStats)
@@ -132,13 +138,22 @@ export function StatsPage() {
       </div>
       {t === "overview" && <Overview d={d} open={setOpen} />}
       {t === "team" && <Team d={d} />}
-      {t === "history" && <History d={d} />}
+      {t === "history" && <History d={d} open={setOpen} />}
       {t === "financials" && <Financials d={d} />}
       {open && db.ai_projects[open] && (
-        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => requestMove(d, db.ai_projects[open], to, setHandover)} onReason={() => setReason(open)} />
+        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => requestMove(d, db.ai_projects[open], to, setHandover)} onReason={() => setReason(open)}
+          onDrop={() => setDropping(open)}
+          onRestore={(to) => {
+            const p = db.ai_projects[open];
+            restoreProject(p);
+            if (to && to !== droppedFrom(p)) requestMove(d, { ...p, dropped_at: null }, to, setHandover);
+            else showToast(`${p.code} restored to ${droppedFrom(p)}.`);
+          }}
+        />
       )}
       {handover && <HandoverDialog d={d} h={handover} onClose={() => setHandover(null)} />}
       {reason && db.ai_projects[reason] && <ReasonDialog p={db.ai_projects[reason]} onClose={() => setReason(null)} />}
+      {dropping && db.ai_projects[dropping] && <DropDialog d={d} p={db.ai_projects[dropping]} onClose={() => setDropping(null)} />}
     </div>
   );
 }
@@ -166,6 +181,8 @@ function Overview({ d, open }: { d: ProjectData; open: (id: string) => void }) {
   const active = all.filter((p) => p.kind !== "pitch" && p.stage !== last).length;
   const thisMonth = klDay(now).slice(0, 7);
   const delivered = all.filter((p) => p.stage === last && klDay(deliveredAt(c, p, byP.get(p.id) ?? [])).slice(0, 7) === thisMonth).length;
+  const drops = droppedProjects(db);
+  const droppedIn = (mo: string) => drops.filter((p) => klDay(ms(p.dropped_at)).slice(0, 7) === mo).length;
   const vals = Object.values(V).filter((v): v is number => v != null);
   const counts = stageNames(c).map((s) => [s, all.filter((p) => p.kind !== "pitch" && p.stage === s).length] as const);
   const months: string[] = [];
@@ -175,7 +192,7 @@ function Overview({ d, open }: { d: ProjectData; open: (id: string) => void }) {
     dt.setUTCMonth(dt.getUTCMonth() - i);
     months.push(dt.toISOString().slice(0, 7));
   }
-  const trend = months.map((mo) => [mo, all.filter((p) => p.stage === last && klDay(deliveredAt(c, p, byP.get(p.id) ?? [])).slice(0, 7) === mo).length] as const);
+  const trend = months.map((mo) => [mo, all.filter((p) => p.stage === last && klDay(deliveredAt(c, p, byP.get(p.id) ?? [])).slice(0, 7) === mo).length, droppedIn(mo)] as const);
   const hot = w.rows.filter((r) => r.hot);
   const quiet = !risk.length && !bott.length && !hot.length;
   const top = w.rows[0]?.load || 1;
@@ -184,6 +201,7 @@ function Overview({ d, open }: { d: ProjectData; open: (id: string) => void }) {
       ["Pipeline weight", w.total],
       ["Active projects", active],
       ["Delivered this month", delivered],
+      ["Dropped this month", droppedIn(thisMonth)],
       ["Avg stage velocity (days)", Math.round(avg(vals))],
       [],
       ["Stage", "Average days", "Projects now"],
@@ -225,6 +243,11 @@ function Overview({ d, open }: { d: ProjectData; open: (id: string) => void }) {
           <span className="c-stat-desc">
             Reached {last} in {MONTH[Number(thisMonth.slice(5)) - 1]}
           </span>
+        </div>
+        <div className="c-stat">
+          <span className="c-stat-label">Dropped this month</span>
+          <span className="c-stat-value">{droppedIn(thisMonth)}</span>
+          <span className="c-stat-desc">Projects and pitches stopped part-way</span>
         </div>
         <div className="c-stat">
           <span className="c-stat-label">Avg stage velocity</span>
@@ -321,11 +344,14 @@ function Overview({ d, open }: { d: ProjectData; open: (id: string) => void }) {
           series={[{ label: "Projects", values: counts.map(([, n]) => n) }]}
         />
         <BarChart
-          title="Delivery trend"
-          desc="Projects delivered per month, last 6 months."
+          title="Delivered and dropped"
+          desc="Projects delivered, and projects and pitches dropped, per month, last 6 months."
           tableHead="Month"
           labels={trend.map(([mo]) => `${MON[Number(mo.slice(5)) - 1]} ${mo.slice(2, 4)}`)}
-          series={[{ label: "Delivered", values: trend.map(([, n]) => n) }]}
+          series={[
+            { label: "Delivered", values: trend.map(([, n]) => n) },
+            { label: "Dropped", values: trend.map(([, , n]) => n) },
+          ]}
         />
       </div>
     </>
@@ -337,7 +363,8 @@ function Team({ d }: { d: ProjectData }) {
   const [r, setR] = useState<Period>(() => yearPeriod(Number(klDay(now).slice(0, 4))));
   const [open, setOpen] = useState<string | null>(null);
   const last = lastStage(c);
-  const all = allProjects(db);
+  // Moves people made on projects later dropped still count as their work.
+  const all = everyProject(db);
   const byId = Object.fromEntries(all.map((p) => [p.id, p]));
   const rows = new Map<string, { who: Who; proj: Set<string>; handled: number; from: Record<string, number> }>();
   const touched = new Set<string>();
@@ -476,7 +503,7 @@ function Team({ d }: { d: ProjectData }) {
   );
 }
 
-function History({ d }: { d: ProjectData }) {
+function History({ d, open: openProject }: { d: ProjectData; open: (id: string) => void }) {
   const { c, db } = d;
   const [type, setType] = useState("");
   const [period, setPeriod] = useState<Period>({ kind: "all", from: "", to: "" });
@@ -494,6 +521,17 @@ function History({ d }: { d: ProjectData }) {
   }
   const decided = all.filter((p) => p.kind === "pitch" && isPitchOutcome(c, p.pitch_stage)).sort((a, b) => ms(b.created_at) - ms(a.created_at));
   const won = decided.filter((p) => p.pitch_stage === pitchWon(c)).length;
+  // Dropped part-way, matching the same filters (by the day it was dropped).
+  const drops = droppedProjects(db).filter((p) => (!type || mainPackage(c, p) === type) && inRange(klDay(ms(p.dropped_at)), from, to));
+  const droppedPitches = droppedProjects(db).filter((p) => p.kind === "pitch");
+  const daysIn = (p: AiProject) => Math.max(0, Math.round((ms(p.dropped_at) - ms(p.created_at)) / DAY));
+  const tally = (key: (p: AiProject) => string, order: string[]) => {
+    const m = new Map<string, number>();
+    for (const p of drops) m.set(key(p), (m.get(key(p)) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]));
+  };
+  const byReason = tally((p) => p.drop_reason || "No reason", c.dropReasons);
+  const byStage = tally((p) => `${p.kind === "pitch" ? "Pitch · " : ""}${droppedFrom(p)}`, [...stageNames(c), ...c.pitchStages.map((x) => `Pitch · ${x}`)]);
   const download = () =>
     downloadCsv("stats-history.csv", [
       ["Delivered", "ID", "Title", "Package", "Weight"],
@@ -501,6 +539,10 @@ function History({ d }: { d: ProjectData }) {
       [],
       ["Pitch", "Title", "Package", "Outcome", ...(d.seeMoney ? ["Baseline cost"] : [])],
       ...decided.map((p) => [p.code, p.title, mainPackage(c, p), p.pitch_stage, ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+      ...droppedPitches.map((p) => [p.code, p.title, mainPackage(c, p), "Dropped", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+      [],
+      ["Dropped", "ID", "Title", "Kind", "Package", "Dropped from", "Reason", "What happened", "Days in"],
+      ...drops.map((p) => [klDay(ms(p.dropped_at)), p.code, p.title, p.kind, mainPackage(c, p), droppedFrom(p), p.drop_reason ?? "", p.drop_note ?? "", daysIn(p)]),
     ]);
   return (
     <>
@@ -517,8 +559,8 @@ function History({ d }: { d: ProjectData }) {
             style={{ width: 240 }}
           />
         </Field>
-        <Field label="Delivered in">
-          <PeriodPicker label="Delivered in" value={period} onChange={setPeriod} years={dataYears(d)} allowAll />
+        <Field label="Delivered or dropped in">
+          <PeriodPicker label="Delivered or dropped in" value={period} onChange={setPeriod} years={dataYears(d)} allowAll />
         </Field>
       </FilterRow>
       <div className="c-stats">
@@ -589,6 +631,77 @@ function History({ d }: { d: ProjectData }) {
         </div>
       ))}
       {!deliv.length && <div className="c-empty is-section"><h4>No deliveries match</h4><p>Try another product type or date range.</p></div>}
+      <h2 className="section-title">Dropped</h2>
+      {drops.length ? (
+        <div className="stack-16">
+          <div className="c-stats">
+            <div className="c-stat">
+              <span className="c-stat-label">Dropped</span>
+              <span className="c-stat-value">{drops.length}</span>
+              <span className="c-stat-desc">
+                {[["project", drops.filter((p) => p.kind !== "pitch").length], ["pitch", drops.filter((p) => p.kind === "pitch").length]].map(([w, n]) => `${n} ${w}${n === 1 ? "" : w === "pitch" ? "es" : "s"}`).join(", ")}
+              </span>
+            </div>
+            <div className="c-stat">
+              <span className="c-stat-label">Top reason</span>
+              <span className="c-stat-value stat-text">{byReason[0][0]}</span>
+              <span className="c-stat-desc">
+                {byReason[0][1]} of {drops.length}
+              </span>
+            </div>
+            <div className="c-stat">
+              <span className="c-stat-label">Average days in</span>
+              <span className="c-stat-value">{Math.round(avg(drops.map(daysIn)))}</span>
+              <span className="c-stat-desc">From being added to being dropped</span>
+            </div>
+            <div className="c-stat">
+              <span className="c-stat-label">Weight dropped</span>
+              <span className="c-stat-value">{drops.reduce((s, p) => s + weight(c, p), 0)}</span>
+              <span className="c-stat-desc">Effort points that didn&apos;t finish</span>
+            </div>
+          </div>
+          <div className="chart-grid two">
+            <BarChart title="Why they were dropped" desc="Dropped projects and pitches, by the reason picked." horizontal tableHead="Reason" labels={byReason.map(([r]) => r)} series={[{ label: "Dropped", values: byReason.map(([, n]) => n) }]} />
+            <BarChart title="Where they stopped" desc="The stage each one was in when it was dropped." horizontal tableHead="Stage" labels={byStage.map(([r]) => r)} series={[{ label: "Dropped", values: byStage.map(([, n]) => n) }]} />
+          </div>
+          <div className="c-table-standalone-wrap c-table-scroll-x">
+            <table className="c-table c-table-standalone stats-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Title</th>
+                  <th>Dropped from</th>
+                  <th>Reason</th>
+                  <th>What happened</th>
+                  <th style={{ textAlign: "right" }}>Days in</th>
+                  <th>Dropped on</th>
+                </tr>
+              </thead>
+              <tbody>
+                {drops.map((p) => (
+                  <tr key={p.id} className="is-interactive is-clickable" tabIndex={0} onClick={() => openProject(p.id)} onKeyDown={(ev) => ev.key === "Enter" && openProject(p.id)}>
+                    <td className="meta">{p.code}</td>
+                    <td>
+                      <b>{p.title}</b>
+                      {p.kind === "pitch" && <span className="meta"> · pitch</span>}
+                    </td>
+                    <td>{droppedFrom(p)}</td>
+                    <td>{p.drop_reason}</td>
+                    <td className="meta drop-note-cell">{p.drop_note}</td>
+                    <td style={{ textAlign: "right" }}>{daysIn(p)}</td>
+                    <td className="meta">{fmtDay(ms(p.dropped_at), true)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="c-empty is-section">
+          <h4>Nothing dropped</h4>
+          <p>No projects or pitches were dropped{type || from || to ? " for these filters" : " yet"}.</p>
+        </div>
+      )}
       <h2 className="section-title">Pitch outcomes</h2>
       <div className="stack-16">
         <div className="c-stats">
@@ -603,6 +716,11 @@ function History({ d }: { d: ProjectData }) {
           <div className="c-stat" data-tone="bad">
             <span className="c-stat-label">Lost</span>
             <span className="c-stat-value">{decided.length - won}</span>
+          </div>
+          <div className="c-stat">
+            <span className="c-stat-label">Dropped</span>
+            <span className="c-stat-value">{droppedPitches.length}</span>
+            <span className="c-stat-desc">Stopped before an outcome; not in the win rate</span>
           </div>
           {d.seeMoney && (
             <div className="c-stat">
@@ -634,6 +752,19 @@ function History({ d }: { d: ProjectData }) {
                   {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
                 </tr>
               ))}
+              {droppedPitches.map((p) => (
+                <tr key={p.id}>
+                  <td className="meta">{p.code}</td>
+                  <td>
+                    <b>{p.title}</b>
+                  </td>
+                  <td>{mainPackage(c, p)}</td>
+                  <td>
+                    <span className="meta">Dropped · {p.drop_reason}</span>
+                  </td>
+                  {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -650,6 +781,8 @@ function Financials({ d }: { d: ProjectData }) {
   const com = all.filter((p) => p.kind === "project");
   const gif = all.filter((p) => p.kind === "gifted");
   const pit = all.filter((p) => p.kind === "pitch");
+  // Dropped part-way: out of revenue and margin, shown on their own.
+  const drp = droppedProjects(db).filter(inP);
   const rev = com.reduce((s, p) => s + price(db, p).value, 0);
   const cst = com.reduce((s, p) => s + cost(money, p), 0);
   const byType = new Map<string, { rev: number; cost: number }>();
@@ -669,10 +802,10 @@ function Financials({ d }: { d: ProjectData }) {
           <b>{p.title}</b>
         </td>
         <td>{mainPackage(c, p)}</td>
-        <td className="meta">{p.kind === "pitch" ? p.pitch_stage : p.stage}</td>
+        <td className="meta">{p.dropped_at ? `Dropped · from ${droppedFrom(p)}` : p.kind === "pitch" ? p.pitch_stage : p.stage}</td>
         <td style={{ textAlign: "right" }}>{rm(cost(money, p))}</td>
         <td style={{ textAlign: "right" }}>
-          {p.kind !== "project" ? (
+          {p.kind !== "project" || p.dropped_at ? (
             <span className="meta">—</span>
           ) : (
             <span className={cx("price-edit", pr.suggested && "default")} title={pr.suggested ? "Suggested: the sum of minimum prices. Type the real price." : "Selling price"}>
@@ -680,7 +813,7 @@ function Financials({ d }: { d: ProjectData }) {
             </span>
           )}
         </td>
-        <td style={{ textAlign: "right" }}>{p.kind === "project" ? <span className={cx("mg", marginClass(c, margin(db, p)))}>{margin(db, p).toFixed(1)}%</span> : <span className="meta">—</span>}</td>
+        <td style={{ textAlign: "right" }}>{p.kind === "project" && !p.dropped_at ? <span className={cx("mg", marginClass(c, margin(db, p)))}>{margin(db, p).toFixed(1)}%</span> : <span className="meta">—</span>}</td>
       </tr>
     );
   };
@@ -688,12 +821,13 @@ function Financials({ d }: { d: ProjectData }) {
     downloadCsv("stats-financials.csv", [
       ["ID", "Title", "Kind", "Type", "Stage", "Baseline cost", "Selling price", "Suggested price", "Margin %"],
       ...all.map((p) => [p.code, p.title, p.kind, mainPackage(c, p), p.kind === "pitch" ? p.pitch_stage : p.stage, cost(money, p), p.kind === "project" ? price(db, p).value : "", p.kind === "project" && price(db, p).suggested ? "yes" : "", p.kind === "project" ? margin(db, p).toFixed(1) : ""]),
+      ...drp.map((p) => [p.code, p.title, p.kind, mainPackage(c, p), `Dropped (from ${droppedFrom(p)})`, cost(money, p), "", "", ""]),
     ]);
   return (
     <>
       <FilterRow
         onDownload={download}
-        note={<>Counts projects by the date they were created. Totals cover commercial projects only; the table shows all: {com.length} commercial, {gif.length} gifted, {pit.length} pitches. A grey price is the suggested one (the sum of minimum prices); type over it to set the real price.</>}
+        note={<>Counts projects by the date they were created. Totals cover commercial projects only; the table shows all: {com.length} commercial, {gif.length} gifted, {pit.length} pitches, {drp.length} dropped. A grey price is the suggested one (the sum of minimum prices); type over it to set the real price.</>}
       >
         <Field label="Created in">
           <PeriodPicker label="Created in" value={r} onChange={setR} years={dataYears(d)} allowAll />
@@ -734,6 +868,16 @@ function Financials({ d }: { d: ProjectData }) {
           </p>
         </div>
       </div>
+      {drp.length > 0 && (
+        <div className="c-banner c-banner-neutral">
+          <MinusCircle className="icon" weight="fill" />
+          <div className="body">
+            <p className="message">
+              <b>{drp.length} dropped</b>: baseline cost {rm(drp.reduce((s, p) => s + cost(money, p), 0))} for the packages they had (left out of revenue and margin above).
+            </p>
+          </div>
+        </div>
+      )}
       {types.length > 0 && (
         <div className="chart-grid two">
           <BarChart
@@ -785,6 +929,14 @@ function Financials({ d }: { d: ProjectData }) {
               <td colSpan={7}>Pitches · {pit.length}</td>
             </tr>
             {pit.map(row)}
+            {drp.length > 0 && (
+              <>
+                <tr className="grp">
+                  <td colSpan={7}>Dropped · {drp.length}</td>
+                </tr>
+                {drp.map(row)}
+              </>
+            )}
           </tbody>
         </table>
       </div>

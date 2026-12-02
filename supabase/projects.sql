@@ -37,6 +37,11 @@ create table if not exists ai_projects (
   created_by uuid,
   updated_by uuid
 );
+-- Dropped part-way (added later; safe to run again).
+alter table ai_projects add column if not exists dropped_at timestamptz;
+alter table ai_projects add column if not exists dropped_by uuid;
+alter table ai_projects add column if not exists drop_reason text;
+alter table ai_projects add column if not exists drop_note text;
 create unique index if not exists ai_projects_code_key on ai_projects (code);
 create unique index if not exists ai_projects_source_key on ai_projects (source_id);
 
