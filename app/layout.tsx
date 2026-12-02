@@ -13,7 +13,7 @@ const mulish = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Design team",
+  title: "Astro Design Team",
   description: "The design team's weekly check-in, projects and stats.",
   robots: { index: false, follow: false },
 };

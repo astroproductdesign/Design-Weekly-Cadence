@@ -1,4 +1,4 @@
-# Design team
+# Astro Design Team
 
 The design team's site: the weekly check-in board, plus Projects and Stats (brought over from AI Creative Ops). The weekly board replaces the FigJam board where someone duplicated a page every week.
 

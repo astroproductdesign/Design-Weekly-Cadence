@@ -25,7 +25,7 @@ function cardLine(db: DB, c: BoardCard, n: number): string {
 
 /** Full sprint summary as Markdown (Slack-friendly). */
 export function buildSprintSummary(db: DB, n: number, opts: { appUrl?: string } = {}): string {
-  const lines: string[] = [`*Design team · ${weekLabel(n)} · ${sprintRangeLabel(n)}*`, ""];
+  const lines: string[] = [`*Astro Design Team · ${weekLabel(n)} · ${sprintRangeLabel(n)}*`, ""];
 
   const dates = importantItems(db, n);
   if (dates.length) {
