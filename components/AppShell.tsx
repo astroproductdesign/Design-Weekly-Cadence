@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="wrap topbar-inner has-tabs">
           <Link href="/" className="brand" style={{ textDecoration: "none" }}>
             <BrandMark />
-            <span>Design team</span>
+            <span>Astro Design Team</span>
           </Link>
           <nav className="mainnav" aria-label="Pages">
             {tabs.map((t) => (

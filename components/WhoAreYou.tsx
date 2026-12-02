@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle, CircleHalf, Presentation, Prohibit, X } from "@phosphor-icons/react";
+import { ArrowLeft, Check, Kanban, UsersThree, X } from "@phosphor-icons/react";
 import { activePeople, allPeople } from "@/lib/queries";
 import { requestCode, verifyCode, type Who } from "@/lib/auth-client";
 import { insertRow, newId, setCurrentPerson, useStore } from "@/lib/store";
-import { currentSprintNumber, sprintRangeLabel, weekLabel } from "@/lib/sprint";
+import { currentSprintNumber, dayMs, sprintRangeLabel, todayKL, weekLabel } from "@/lib/sprint";
 import { Blob } from "./Blob";
 import type { Person } from "@/lib/types";
 import { BrandMark } from "./AppShell";
+import { BlobStage } from "./BlobStage";
 
 /** First visit on a device: pick your name (or add yourself). */
 export function WhoAreYou() {
@@ -39,76 +40,99 @@ export function WhoAreYou() {
   };
 
   const week = currentSprintNumber();
-  const hero = people.slice(0, 3);
+  const stage = useRef<HTMLDivElement>(null);
+  const home = useRef<HTMLDivElement>(null);
+  // Today in KL: Tuesday is check-in day, Friday wraps the week, a public holiday is a day off.
+  const weekday = new Date(dayMs(todayKL())).getUTCDay();
+  const [holiday, setHoliday] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/holiday-today")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { holiday?: string | null } | null) => setHoliday(j?.holiday ?? null))
+      .catch(() => {});
+  }, []);
+  const day = holiday ? "holiday" : weekday === 2 ? "tuesday" : weekday === 5 ? "friday" : "any";
+  const chip = { holiday: `${holiday} · enjoy the day off`, tuesday: "Tuesday · check-in day", friday: "Friday · nearly there", any: `${weekLabel(week)} · ${sprintRangeLabel(week)}` }[day];
+  const tagline = {
+    holiday: "Nothing due today. The board will be right here tomorrow.",
+    tuesday: "It\u2019s check-in day. Add your cards before the meeting and see what everyone\u2019s been up to.",
+    friday: "Wrap up the week: tick off what\u2019s done and line up next week.",
+    any: "Our home for the week\u2019s work, our projects, and who\u2019s carrying what. Built by the team, for the team.",
+  }[day];
 
   return (
-    <div className="welcome">
+    <div className="welcome" ref={stage}>
       <header className="welcome-bar">
         <span className="brand">
           <BrandMark />
-          Design team
+          Astro Design Team
         </span>
-        <span className="welcome-week">
-          {weekLabel(week)} · {sprintRangeLabel(week)}
-        </span>
+        <span className="welcome-week">{chip}</span>
       </header>
 
       <section className="welcome-hero">
         <div className="hero-copy">
-          <p className="label reveal">Your team&apos;s weekly check-in</p>
+          <span className="hero-tag reveal">Internal · team members only</span>
           <h1 className="reveal" style={{ ["--i" as string]: 1 }}>
-            Welcome to Design team
+            Astro Design Team
           </h1>
           <p className="lead reveal" style={{ ["--i" as string]: 2 }}>
-            One board for the whole team: what got done, what everyone is working on, and what needs a hand. No more duplicating a page every week.
+            {tagline}
           </p>
-          <ul className="hero-points reveal" style={{ ["--i" as string]: 3 }}>
+          <ul className="hero-feats reveal" style={{ ["--i" as string]: 3 }}>
             <li>
-              <span style={{ color: "var(--ok)" }}>
-                <CheckCircle weight="fill" />
+              <span className="ico ok">
+                <Check weight="bold" />
               </span>
-              <b>Done</b> what you finished last week
-            </li>
-            <li>
-              <span style={{ color: "var(--info)" }}>
-                <CircleHalf weight="fill" />
-              </span>
-              <b>Doing</b> what you&apos;re on this week
-            </li>
-            <li>
-              <span style={{ color: "var(--danger)" }}>
-                <Prohibit weight="fill" />
-              </span>
-              <b>Blocked</b> where you need a hand
-            </li>
-            <li>
               <span>
-                <Presentation weight="fill" />
+                <b>The week</b> · what&apos;s done, what&apos;s next, who needs a hand
               </span>
-              <b>Present</b> it all in Tuesday&apos;s check-in
+            </li>
+            <li>
+              <span className="ico info">
+                <Kanban weight="fill" />
+              </span>
+              <span>
+                <b>Projects</b> · every piece of work, start to finish
+              </span>
+            </li>
+            <li>
+              <span className="ico pp">
+                <UsersThree weight="fill" />
+              </span>
+              <span>
+                <b>Team &amp; workload</b> · so no one carries too much
+              </span>
             </li>
           </ul>
-          <button type="button" className="btn btn-primary hero-cta reveal" style={{ ["--i" as string]: 4 }} onClick={() => setOpen(true)}>
-            Sign in
-          </button>
+          <div className="hero-go reveal" style={{ ["--i" as string]: 4 }}>
+            <button type="button" className="btn btn-primary hero-cta" onClick={() => setOpen(true)}>
+              Sign in
+            </button>
+            <span className="meta">{authOn ? "With your work email. A code arrives in seconds." : "Pick your name to start."}</span>
+          </div>
         </div>
-        <div className="hero-art reveal" style={{ ["--i" as string]: 2 }} aria-hidden>
-          <div className="hero-card hero-done">
-            <CheckCircle weight="fill" /> Done
+        <div className="hero-stage reveal" style={{ ["--i" as string]: 2 }} aria-label="The team">
+          <div className="hero-board" aria-hidden>
+            <div className="c-done">
+              <b>Done</b>
+              <i />
+              <i />
+            </div>
+            <div className="c-doing">
+              <b>Doing</b>
+              <i className="moving" />
+              <i />
+            </div>
+            <div className="c-next">
+              <b>Next</b>
+              <i />
+            </div>
           </div>
-          <div className="hero-card hero-doing">
-            <CircleHalf weight="fill" /> Doing
-          </div>
-          <div className="hero-card hero-blocked">
-            <Prohibit weight="fill" /> Blocked
-          </div>
-          <div className="hero-blobs">
-            {hero.map((p, i) => (
-              <Blob key={p.id} id={p.id} pose={(["wave", "cheer", "idle"] as const)[i]} size={i === 1 ? 120 : 96} className="idle" />
-            ))}
-          </div>
+          <div className="hero-home" ref={home} />
         </div>
       </section>
+      <BlobStage people={people} holiday={!!holiday} stageRef={stage} homeRef={home} />
 
       {open && (
         <>

@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       if (loginRequired() && !canManage(me)) return notAllowed();
       const hook = await loadHook(c.admin);
       if (!hook) return reply({ error: "Connect a channel first." }, 400);
-      const ok = await post(hook.url, { content: "✅ Design team is connected. Project updates will post in this channel." });
+      const ok = await post(hook.url, { content: "✅ Astro Design Team is connected. Project updates will post in this channel." });
       return ok ? reply({ ok: true }) : reply({ error: "Discord refused the message. The webhook may have been deleted: replace the link." }, 502);
     }
     if (body.type === "stuck") return reply({ result: await postStuck(c.admin, origin) });

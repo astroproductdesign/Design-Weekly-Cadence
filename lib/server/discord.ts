@@ -42,7 +42,7 @@ export async function post(url: string, body: { content?: string; embeds?: Embed
     method: "POST",
     headers: { "Content-Type": "application/json" },
     // allowed_mentions: names and titles can never turn into @everyone or pings.
-    body: JSON.stringify({ username: "Design team", allowed_mentions: { parse: [] }, ...body }),
+    body: JSON.stringify({ username: "Astro Design Team", allowed_mentions: { parse: [] }, ...body }),
   });
   return res.ok;
 }

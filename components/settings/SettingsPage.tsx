@@ -152,7 +152,7 @@ export function SettingsPage() {
         <div className="s-content">
           {section === "people" && (
             <>
-              <SectionHead title="People">Everyone who signs in to Design team. Their role decides what else they can open (see Roles &amp; access). Removing someone keeps their cards and history.</SectionHead>
+              <SectionHead title="People">Everyone who signs in to Astro Design Team. Their role decides what else they can open (see Roles &amp; access). Removing someone keeps their cards and history.</SectionHead>
               <BoardSettings tab="people" />
             </>
           )}
