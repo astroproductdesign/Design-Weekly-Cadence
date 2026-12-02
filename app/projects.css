@@ -751,3 +751,34 @@
   .xp .stage-add { opacity: 0; transition: opacity .14s, background-color .14s, color .14s; }
   .xp .stage-col:hover .stage-add, .xp .stage-add:focus-visible { opacity: 1; }
 }
+
+/* Settings → Project rules: reasons for dropping. */
+.xp .drop-reasons { display: grid; gap: 12px; padding-bottom: 16px; }
+.xp .drop-reasons .c-filter-tray { padding: 0; border: 0; background: none; }
+.xp .drop-add { display: flex; gap: 8px; align-items: center; }
+.xp .drop-add .s-input { flex: 1 1 200px; max-width: 320px; }
+
+/* Dropped: a grey column after the finish, on Projects and Pitches. */
+.xp [data-tone="drop"] { --sb: color-mix(in srgb, var(--sunken) 70%, var(--ground)); --sh2: var(--sunken); --si: var(--ink-2); }
+@media (min-width: 901px) { .xp .pipe-cols.fit { grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); } }
+.xp .deliv.dropped b { text-decoration: line-through; text-decoration-color: var(--muted); text-decoration-thickness: 1px; }
+.xp .deliv.dropped .meta { display: block; }
+.xp .deliv.dropped .why { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 800; color: var(--ink-2); background: var(--sunken); border-radius: 999px; padding: 1px 8px; }
+.xp .drop-empty { font-size: 12px; line-height: 16px; }
+.xp .drop-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.xp .drop-opts .pp { padding: 0 12px; height: 32px; font-size: 13px; }
+.xp .drop-opts .pp[aria-checked="true"] { border-color: var(--primary); background: var(--ground); box-shadow: inset 0 0 0 1px var(--primary); }
+.xp .drop-why { border: 0; margin: 0; padding: 0; min-width: 0; }
+.xp .drop-why legend { padding: 0; margin-bottom: 6px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.xp .req { color: var(--danger); }
+.xp .c-stat-value.stat-text { font-size: 18px; line-height: 26px; }
+.xp .drop-note-cell { max-width: 320px; white-space: normal; }
+.xp .drop-chip { display: inline-block; font-size: 12px; font-weight: 800; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; margin-right: 4px; }
+.xp .drop-meta { display: block; margin-top: 4px; }
+.xp .drop-stopped { display: flex; align-items: center; gap: 6px; }
+.task-link.dropped { background: var(--sunken); color: var(--muted); }
+.task-link.dropped:hover { background: var(--line-soft); }
+.xp .c-tag.drop-tag { background: var(--sunken); color: var(--ink-2); }
+/* Dropped in the panel's stage controls. */
+.xp .steps.is-dropped i { opacity: .45; }
+.xp .c-seg.seg-drop[aria-checked="true"] { background: var(--sunken); color: var(--ink-2); }

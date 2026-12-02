@@ -95,6 +95,11 @@ export type AiProject = Audit & {
   last_log_at: string | null;
   team_id: string | null;
   archived: boolean;
+  /** Dropped part-way: when, by whom, the preset reason and what happened. Null while live. */
+  dropped_at?: string | null;
+  dropped_by?: string | null;
+  drop_reason?: string | null;
+  drop_note?: string | null;
 };
 
 export type AiMove = {

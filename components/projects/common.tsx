@@ -202,6 +202,52 @@ export function HScroll({ children, className, hint }: { children: ReactNode; cl
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
   }, [update]);
+  // While a card is being dragged, holding it near the left or right edge scrolls the row that way
+  // (faster the closer it gets), so far-off stages can be reached without letting go.
+  useEffect(() => {
+    let x = -1;
+    let y = -1;
+    let raf = 0;
+    const ZONE = 96;
+    const tick = () => {
+      const el = ref.current;
+      if (el && x >= 0) {
+        const r = el.getBoundingClientRect();
+        if (y >= r.top && y <= r.bottom) {
+          const left = x - r.left;
+          const right = r.right - x;
+          const speed = (d: number) => Math.ceil(((ZONE - Math.max(0, d)) / ZONE) * 22);
+          // "instant": the row's smooth scrolling would otherwise swallow these small steps.
+          if (left < ZONE) el.scrollBy({ left: -speed(left), behavior: "instant" });
+          else if (right < ZONE) el.scrollBy({ left: speed(right), behavior: "instant" });
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    const onOver = (e: DragEvent) => {
+      x = e.clientX;
+      y = e.clientY;
+    };
+    const start = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      x = y = -1;
+    };
+    addEventListener("dragstart", start);
+    addEventListener("dragover", onOver);
+    addEventListener("dragend", stop);
+    addEventListener("drop", stop);
+    return () => {
+      stop();
+      removeEventListener("dragstart", start);
+      removeEventListener("dragover", onOver);
+      removeEventListener("dragend", stop);
+      removeEventListener("drop", stop);
+    };
+  }, []);
   const by = (dir: number) => ref.current?.scrollBy({ left: dir * Math.max(240, ref.current.clientWidth * 0.7), behavior: "smooth" });
   return (
     <div className={cx("hscroll", edge.left && "more-l", edge.right && "more-r")}>

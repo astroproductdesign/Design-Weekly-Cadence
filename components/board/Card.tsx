@@ -196,7 +196,7 @@ function Editor({ card, mine, history, held }: { card: BoardCard; mine: boolean;
   const [creating, setCreating] = useState<string | null>(null);
   const cfg = aiConfig(db);
   const linkable = Object.values(db.ai_projects)
-    .filter((p) => !p.archived && ((p.kind !== "pitch" && p.stage !== lastStage(cfg)) || p.id === linkedNow))
+    .filter((p) => !p.archived && ((p.kind !== "pitch" && p.stage !== lastStage(cfg) && !p.dropped_at) || p.id === linkedNow))
     .sort((a, b) => b.code.localeCompare(a.code));
   const shared = new Set(
     Object.values(db.updates)

@@ -5,7 +5,7 @@ import type { DB } from "./types";
 
 export const DISCORD_KEY = "discord";
 
-export type DiscordEvent = "move" | "done" | "new" | "stuck" | "pitch";
+export type DiscordEvent = "move" | "done" | "new" | "stuck" | "pitch" | "drop";
 
 export type DiscordConfig = {
   on: boolean;
@@ -19,7 +19,7 @@ export type DiscordConfig = {
 export const DEFAULT_DISCORD: DiscordConfig = {
   on: true,
   // Stage moves are what the old tracker posted; Delivered gets its own post.
-  events: { move: true, done: true, new: false, stuck: false, pitch: false },
+  events: { move: true, done: true, new: false, stuck: false, pitch: false, drop: false },
   tail: null,
   by: null,
   at: null,

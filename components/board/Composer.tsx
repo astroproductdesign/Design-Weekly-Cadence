@@ -89,7 +89,7 @@ export function Composer({ lane, col, task: presetTask }: { lane: string; col: C
   const existing = Object.values(db.tasks).find((x) => x.project_id === projectId && !x.archived && x.title.trim().toLowerCase() === task.trim().toLowerCase());
   const cfg = aiConfig(db);
   const linkable = Object.values(db.ai_projects)
-    .filter((p) => !p.archived && ((p.kind !== "pitch" && p.stage !== lastStage(cfg)) || p.id === existing?.ai_project_id || p.id === link))
+    .filter((p) => !p.archived && ((p.kind !== "pitch" && p.stage !== lastStage(cfg) && !p.dropped_at) || p.id === existing?.ai_project_id || p.id === link))
     .sort((a, b) => b.code.localeCompare(a.code));
 
   return (

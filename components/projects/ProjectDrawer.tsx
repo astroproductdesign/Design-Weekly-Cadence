@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, ArrowSquareOut, CheckCircle, ImageSquare, Info, LinkSimple, NotePencil, PauseCircle, PencilSimple, Prohibit, Trash, Warning, WarningOctagon, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowRight, ArrowSquareOut, CheckCircle, ImageSquare, Info, LinkSimple, NotePencil, PauseCircle, PencilSimple, Prohibit, Trash, Warning, WarningOctagon, X } from "@phosphor-icons/react";
 import { COL_META, isOnHold, isOpenBlocker } from "@/lib/board";
-import { addComment, deleteComment, deleteProject, editComment, linkTask, setPitchStage, setPrice, setStuckNote } from "@/lib/project-actions";
+import { addComment, deleteComment, deleteProject, editComment, linkTask, setPrice, setStuckNote } from "@/lib/project-actions";
 import {
+  droppedFrom,
+  isDropped,
+  isPitchOutcome,
   ago,
   assignees,
   commentsOf,
@@ -41,7 +44,25 @@ import { Select } from "../fields";
 const COL_OF = { done: "done", planned: "doing", blocker: "blocked" } as const;
 
 /** The side panel: a project's details, its edit form, or the form for a new one ("new"). */
-export function ProjectDrawer({ d, id, onClose, onOpen, onMove, onReason }: { d: ProjectData; id: string; onClose: () => void; onOpen: (id: string) => void; onMove: (to: string) => void; onReason: () => void }) {
+export function ProjectDrawer({
+  d,
+  id,
+  onClose,
+  onOpen,
+  onMove,
+  onReason,
+  onDrop,
+  onRestore,
+}: {
+  d: ProjectData;
+  id: string;
+  onClose: () => void;
+  onOpen: (id: string) => void;
+  onMove: (to: string) => void;
+  onReason: () => void;
+  onDrop: () => void;
+  onRestore: (to?: string) => void;
+}) {
   const [editing, setEditing] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".dlg-wrap, .c-pop") && onClose();
@@ -78,7 +99,7 @@ export function ProjectDrawer({ d, id, onClose, onOpen, onMove, onReason }: { d:
       </Shell>
     );
   if (!p) return null;
-  return <ProjectView d={d} p={p} onClose={onClose} onMove={onMove} onReason={onReason} onEdit={() => setEditing(true)} />;
+  return <ProjectView d={d} p={p} onClose={onClose} onMove={onMove} onReason={onReason} onDrop={onDrop} onRestore={onRestore} onEdit={() => setEditing(true)} />;
 }
 
 /** "new" opens the empty form; "new:p:<stage>" / "new:x:<pitch stage>" start it in that stage. */
@@ -101,10 +122,34 @@ function Shell({ onClose, label, children }: { onClose: () => void; label: strin
 
 type DrawerTab = "history" | "weekly" | "media" | "log";
 
-function ProjectView({ d, p, onClose, onMove, onReason, onEdit }: { d: ProjectData; p: AiProject; onClose: () => void; onMove: (to: string) => void; onReason: () => void; onEdit: () => void }) {
+/** The "Dropped" choice in the stage menu (not a real stage name). */
+const DROP = "\u0000drop";
+
+function ProjectView({
+  d,
+  p,
+  onClose,
+  onMove,
+  onReason,
+  onDrop,
+  onRestore,
+  onEdit,
+}: {
+  d: ProjectData;
+  p: AiProject;
+  onClose: () => void;
+  onMove: (to: string) => void;
+  onReason: () => void;
+  onDrop: () => void;
+  onRestore: (to?: string) => void;
+  onEdit: () => void;
+}) {
   const { c, db, now } = d;
   const pitch = p.kind === "pitch";
   const done = p.stage === lastStage(c);
+  const dropped = isDropped(p);
+  // Live and not finished: can still be dropped.
+  const canDrop = !dropped && (pitch ? !isPitchOutcome(c, p.pitch_stage) : !done);
   const [tab, setTab] = useState<DrawerTab>(pitch ? "log" : "history");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -113,7 +158,11 @@ function ProjectView({ d, p, onClose, onMove, onReason, onEdit }: { d: ProjectDa
   const e = estimate(c, d.vBoard, p, now);
   const sch = schedule(c, d.vBoard, p, now);
   const list = stageNames(c);
-  const i = list.indexOf(p.stage);
+  // The stage track in the panel: a pitch moves through its own stages the same way.
+  const track = pitch ? c.pitchStages : list;
+  const cur = (pitch ? p.pitch_stage : p.stage) ?? track[0];
+  const i = track.indexOf(cur);
+  const finished = pitch ? isPitchOutcome(c, cur) : done;
   const moves = movesOf(db, p.id);
   const log = commentsOf(db, p.id);
   const main = mainPackage(c, p);
@@ -130,7 +179,27 @@ function ProjectView({ d, p, onClose, onMove, onReason, onEdit }: { d: ProjectDa
 
   // Health as a DLS banner: tone, icon, what it means, and what you can do.
   let banner: { tone: "success" | "warning" | "danger" | "neutral" | "info"; title: string; body: React.ReactNode; action?: React.ReactNode };
-  if (pitch) banner = { tone: "info", title: `Pitch · ${p.pitch_stage}`, body: `A pitch stays in ${list[0]}, so it counts in pipeline weight and workload until it's deleted (as in the tracker).` };
+  if (dropped) {
+    const by = p.dropped_by ? db.people[p.dropped_by]?.name.split(" ")[0] : null;
+    const after = Math.max(0, Math.round((ms(p.dropped_at) - ms(p.created_at)) / 86_400_000));
+    banner = {
+      tone: "neutral",
+      title: `Dropped from ${droppedFrom(p)}`,
+      body: (
+        <>
+          {p.drop_reason && <span className="drop-chip">{p.drop_reason}</span>} {p.drop_note}
+          <span className="meta drop-meta">
+            {[by, fmtDay(ms(p.dropped_at), true), `${after} day${after === 1 ? "" : "s"} after it was added`].filter(Boolean).join(" · ")}
+          </span>
+        </>
+      ),
+      action: (
+        <button type="button" className="action" onClick={() => onRestore()}>
+          Restore to {droppedFrom(p)}
+        </button>
+      ),
+    };
+  } else if (pitch) banner = { tone: "info", title: `Pitch · ${p.pitch_stage}`, body: `A pitch stays in ${list[0]}, so it counts in pipeline weight and workload until it's deleted (as in the tracker).` };
   else if (done) banner = { tone: "success", title: "Delivered", body: fmtDay(deliveredAt(c, p, moves), true) };
   else if (h.inFirst) banner = { tone: "success", title: "On track", body: `Projects in ${list[0]} are always green.` };
   else if (h.k === "ack")
@@ -179,6 +248,7 @@ function ProjectView({ d, p, onClose, onMove, onReason, onEdit }: { d: ProjectDa
             </span>
             {pitch && <span className="c-tag c-tag-water">Pitch</span>}
             {p.kind === "gifted" && <span className="c-tag c-tag-purple">Gifted</span>}
+            {dropped && <span className="c-tag drop-tag">Dropped</span>}
             <span style={{ marginLeft: "auto" }} />
             <button type="button" className="btn btn-secondary btn-sm" onClick={onEdit}>
               <PencilSimple /> Edit
@@ -188,46 +258,49 @@ function ProjectView({ d, p, onClose, onMove, onReason, onEdit }: { d: ProjectDa
             </button>
           </div>
           <h2 id="drTitle">{p.title}</h2>
-          {pitch ? (
-            <div className="c-segctl c-segctl-default" role="radiogroup" aria-label="Pitch stage">
-              {c.pitchStages.map((s) => (
-                <button key={s} type="button" role="radio" className="c-seg" aria-checked={p.pitch_stage === s} onClick={() => setPitchStage(p, s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          ) : (
+          {(
             <div className="dr-stage">
               <div className="dr-stage-line">
                 <span className="label">
-                  Stage {i + 1} of {list.length}
+                  {pitch ? "Pitch stage" : "Stage"} {dropped ? `· stopped at ${i + 1} of ${track.length}` : `${i + 1} of ${track.length}`}
                 </span>
-                <b>{p.stage}</b>
-                {isGate(c, p.stage) && (
+                <b>{dropped ? `Dropped · from ${cur}` : cur}</b>
+                {!pitch && !dropped && isGate(c, p.stage) && (
                   <span className="c-badge c-badge-neutral" title="Moving forward needs the lead's approval">
                     Approval
                   </span>
                 )}
-                <span className="meta">since {fmtDay(ms(p.stage_entered_at), true)}</span>
+                {(dropped || !pitch) && <span className="meta">since {fmtDay(ms(dropped ? p.dropped_at : p.stage_entered_at), true)}</span>}
               </div>
-              <div className="steps" style={{ gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))` }} aria-hidden>
-                {list.map((s, j) => (
-                  <i key={s} className={j < i ? "past" : j === i ? "now" : ""} title={s} />
+              <div className={cx("steps", dropped && "is-dropped")} style={{ gridTemplateColumns: `repeat(${track.length}, minmax(0, 1fr))` }} aria-hidden>
+                {track.map((s, j) => (
+                  <i key={s} className={j === i ? "now" : j < i && !(pitch && isPitchOutcome(c, s)) ? "past" : ""} title={s} />
                 ))}
               </div>
               <div className="dr-stage-acts">
-                {!done && (
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onMove(list[i + 1])}>
-                    Move to {list[i + 1]} <ArrowRight />
+                {dropped ? (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onRestore()}>
+                    <ArrowCounterClockwise /> Restore to {cur}
                   </button>
+                ) : (
+                  !finished && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onMove(track[i + 1])}>
+                      Move to {track[i + 1]} <ArrowRight />
+                    </button>
+                  )
                 )}
                 <Select
                   size="sm"
                   label="Move to another stage"
-                  placeholder="Move to another stage…"
+                  placeholder={dropped ? "Restore to another stage…" : "Move to another stage…"}
                   value=""
-                  onChange={(v) => v && onMove(v)}
-                  options={list.filter((s) => s !== p.stage).map((s) => ({ value: s, label: s, hint: isGate(c, s) ? "Approval" : undefined }))}
+                  onChange={(v) => (v === DROP ? onDrop() : v && (dropped ? onRestore(v) : onMove(v)))}
+                  options={[
+                    ...track
+                      .filter((s) => dropped || s !== cur)
+                      .map((s) => ({ value: s, label: s, hint: pitch ? (isPitchOutcome(c, s) ? "Outcome" : undefined) : isGate(c, s) ? "Approval" : undefined })),
+                    ...(canDrop ? [{ value: DROP, label: "Dropped", hint: "Needs a reason" }] : []),
+                  ]}
                   style={{ width: 220 }}
                 />
               </div>
@@ -385,8 +458,20 @@ function ProjectView({ d, p, onClose, onMove, onReason, onEdit }: { d: ProjectDa
             </div>
             <div style={{ display: "grid", gap: 10, paddingTop: 12 }}>
               {tab === "history" &&
-                (moves.length ? (
+                (moves.length || dropped ? (
                   <div className="hist">
+                    {dropped && (
+                      <div>
+                        <span>
+                          <b>Dropped from {droppedFrom(p)}</b>
+                          <br />
+                          <span className="meta">
+                            {[p.drop_reason, p.dropped_by ? db.people[p.dropped_by]?.name.split(" ")[0] : null].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        <span className="meta">{fmtDay(ms(p.dropped_at), true)}</span>
+                      </div>
+                    )}
                     {[...moves].reverse().map((m) => (
                       <div key={m.id}>
                         <span>

@@ -39,6 +39,8 @@ export type AiConfig = {
   multiStage: string;
   prefix: string;
   statsRoles: Role[];
+  /** Reasons offered when a project or pitch is dropped. */
+  dropReasons: string[];
 };
 
 export const AI_CONFIG_KEY = "ai_config";
@@ -85,6 +87,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   multiStage: "Ideation",
   prefix: "PROJ-",
   statsRoles: ["lead", "admin"],
+  dropReasons: ["Client cancelled", "Budget cut", "Deprioritised", "Brief changed", "Merged into another project", "Other"],
 };
 
 export function aiConfig(db: DB): AiConfig {
@@ -184,9 +187,26 @@ export const marginClass = (c: AiConfig, m: number) => (m >= c.marginGood ? "goo
 
 // Lists ---------------------------------------------------------------------------
 
+export const isDropped = (p: Pick<AiProject, "dropped_at">) => !!p.dropped_at;
+
+/** Live projects and pitches: not archived, not dropped. */
 export function allProjects(db: DB): AiProject[] {
+  return Object.values(db.ai_projects).filter((p) => !p.archived && !isDropped(p));
+}
+
+/** Live and dropped together (for history that should keep dropped work, like moves people made). */
+export function everyProject(db: DB): AiProject[] {
   return Object.values(db.ai_projects).filter((p) => !p.archived);
 }
+
+export function droppedProjects(db: DB): AiProject[] {
+  return Object.values(db.ai_projects)
+    .filter((p) => !p.archived && isDropped(p))
+    .sort((a, b) => ms(b.dropped_at) - ms(a.dropped_at));
+}
+
+/** Where it stopped: its stage, or its pitch stage. */
+export const droppedFrom = (p: AiProject) => (p.kind === "pitch" ? (p.pitch_stage ?? "") : p.stage);
 
 export function movesOf(db: DB, id: string): AiMove[] {
   return Object.values(db.ai_project_moves)

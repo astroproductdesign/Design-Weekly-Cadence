@@ -7,7 +7,7 @@ import { discordConfig, type DiscordEvent } from "../discord";
 import { aiConfig, assignees, cardsByProject, DAY, fmtDay, health, isPitchOutcome, lastStage, mainPackage, ms, names, pitchWon, takenBy, dayStart } from "../projects";
 import { emptyDB, type AiMove, type AiProject, type DB, type TableName } from "../types";
 
-type Sent = { moves?: string[]; news?: string[]; pitch?: Record<string, string>; stuck?: Record<string, string>; stuckSeeded?: boolean };
+type Sent = { moves?: string[]; news?: string[]; pitch?: Record<string, string>; stuck?: Record<string, string>; drops?: Record<string, string>; stuckSeeded?: boolean };
 type Hook = { url: string; sent: Sent };
 
 const FRESH = 15 * 60_000; // a move or new project older than this isn't posted
@@ -56,7 +56,7 @@ export async function linkWorks(url: string) {
   }
 }
 
-const COLOR = { move: 0x1473e6, done: 0x00c26e, new: 0x8b6ff0, stuck: 0xe5484d, won: 0x00c26e, lost: 0x8c8c8c };
+const COLOR = { drop: 0x6b6b70, move: 0x1473e6, done: 0x00c26e, new: 0x8b6ff0, stuck: 0xe5484d, won: 0x00c26e, lost: 0x8c8c8c };
 const field = (name: string, value: string) => ({ name, value: value || "—", inline: true });
 const head = (p: AiProject) => `${p.code} · ${p.title}`;
 const link = (origin: string, p: AiProject) => `${origin}/projects?open=${encodeURIComponent(p.code)}`;
@@ -100,7 +100,7 @@ function newEmbed(db: DB, p: AiProject, origin: string): Embed {
  * Post one update, if it's switched on and hasn't been posted yet.
  * "move" takes a stage move's id; "new" and "pitch" take a project id.
  */
-export async function postEvent(admin: SupabaseClient, type: "move" | "new" | "pitch", id: string, origin: string): Promise<string> {
+export async function postEvent(admin: SupabaseClient, type: "move" | "new" | "pitch" | "drop", id: string, origin: string): Promise<string> {
   const hook = await loadHook(admin);
   if (!hook) return "not connected";
   const db = await loadDB(admin, ["settings", "people", "ai_projects", ...(type === "move" ? (["ai_project_moves"] as TableName[]) : [])]);
@@ -128,6 +128,20 @@ export async function postEvent(admin: SupabaseClient, type: "move" | "new" | "p
     if (!cfg.events.new) return "off";
     embed = newEmbed(db, p, origin);
     sent.news = [...(sent.news ?? []), id].slice(-KEEP);
+  } else if (type === "drop") {
+    const p = db.ai_projects[id];
+    event = "drop";
+    if (!p?.dropped_at || now - ms(p.dropped_at) > FRESH || sent.drops?.[id] === p.dropped_at) return "skipped";
+    if (!cfg.events.drop) return "off";
+    const from = p.kind === "pitch" ? p.pitch_stage : p.stage;
+    embed = {
+      title: `Dropped · ${head(p)}`,
+      url: link(origin, p),
+      description: [`Stopped in **${from}**`, p.drop_reason].filter(Boolean).join(" · "),
+      color: COLOR.drop,
+      fields: [field("Why", (p.drop_note ?? "").slice(0, 300)), field("Was with", names(assignees(db, p)))],
+    };
+    sent.drops = { ...(sent.drops ?? {}), [id]: p.dropped_at };
   } else {
     const p = db.ai_projects[id];
     event = "pitch";
@@ -161,7 +175,7 @@ export async function postStuck(admin: SupabaseClient, origin: string): Promise<
   const stuck: Record<string, string> = {};
   const fresh: Embed[] = [];
   for (const p of Object.values(db.ai_projects)) {
-    if (p.archived || p.stage === lastStage(c)) continue;
+    if (p.archived || p.dropped_at || p.stage === lastStage(c)) continue;
     const h = health(db, c, p, cards.get(p.id) ?? [], now);
     if (h.k !== "stuck" || !h.last) continue;
     const key = String(h.last.at);

@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Trash,
   Users,
+  X,
   type Icon,
 } from "@phosphor-icons/react";
 import { discordConfig, isWebhook, type DiscordEvent } from "@/lib/discord";
@@ -883,6 +884,7 @@ function Rules({ d }: { d: ProjectData }) {
           </select>
         </Row>
       </Card>
+      <DropReasons c={c} />
       <Card title="Numbering and links">
         <Row label="Project ID prefix" desc="New projects and pitches get the next number after the highest one used. Numbers are never reused.">
           <TextField value={c.prefix} label="ID prefix" className="s-input" style={{ width: 110 }} onSave={(prefix) => saveAiConfig({ prefix })} />
@@ -894,6 +896,52 @@ function Rules({ d }: { d: ProjectData }) {
         </Row>
       </Card>
     </>
+  );
+}
+
+/** The reasons offered when a project or pitch is dropped. Dropped projects keep the reason they were given, even if it's removed here. */
+function DropReasons({ c }: { c: AiConfig }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    const r = text.trim();
+    if (!r) return;
+    if (c.dropReasons.some((x) => x.toLowerCase() === r.toLowerCase())) return showToast("That reason is already on the list.");
+    saveAiConfig({ dropReasons: [...c.dropReasons, r] });
+    setText("");
+  };
+  return (
+    <Card title="Reasons for dropping" desc="Offered whenever a project or pitch is dropped, with a short note on what happened. Stats groups drops by these. Removing one doesn't change projects already dropped for it.">
+      <div className="s-pad drop-reasons">
+        <div className="c-filter-tray" aria-label="Reasons">
+          {c.dropReasons.map((r) => (
+            <span key={r} className="c-chip-input">
+              {r}
+              <button
+                type="button"
+                className="c-chip-remove"
+                aria-label={`Remove ${r}`}
+                disabled={c.dropReasons.length <= 1}
+                onClick={() => saveAiConfig({ dropReasons: c.dropReasons.filter((x) => x !== r) })}
+              >
+                <X />
+              </button>
+            </span>
+          ))}
+        </div>
+        <form
+          className="drop-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+        >
+          <input className="s-input" value={text} maxLength={60} placeholder="Add a reason" aria-label="New reason for dropping" onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={!text.trim()}>
+            <Plus /> Add
+          </button>
+        </form>
+      </div>
+    </Card>
   );
 }
 
@@ -963,6 +1011,7 @@ const DISCORD_EVENTS: { key: DiscordEvent; label: string; desc: string; same?: b
   { key: "new", label: "New project or pitch", desc: "Name, type, packages and who it's assigned to." },
   { key: "stuck", label: "Turned stuck", desc: "Once, when a project goes from At risk to Stuck. Not repeated every day." },
   { key: "pitch", label: "Pitch won or lost", desc: "When a pitch's outcome is set." },
+  { key: "drop", label: "Dropped", desc: "When a project or pitch is dropped: the stage it stopped in, the reason and what happened." },
 ];
 
 function Discord({ d }: { d: ProjectData }) {

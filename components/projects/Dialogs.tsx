@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, LinkSimple, X } from "@phosphor-icons/react";
-import { createProject, linkTask, moveProject, setPitchStage, setStuckNote, updateProject } from "@/lib/project-actions";
+import { createProject, dropProject, linkTask, moveProject, setPitchStage, setStuckNote, updateProject } from "@/lib/project-actions";
 import { cost, firstStage, isGate, lastStage, minPrice, nextCode, pitchOpen, pkg, rm, stageNames, weight } from "@/lib/projects";
 import { activePeople } from "@/lib/queries";
 import { useStore } from "@/lib/store";
@@ -125,6 +125,67 @@ export function HandoverDialog({ d, h, onClose }: { d: ProjectData; h: Handover;
           </button>
           <button className="btn btn-primary" type="submit" disabled={!ok}>
             Confirm →
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Drop a project or pitch part-way. A preset reason and a note are both required. */
+export function DropDialog({ d, p, onClose }: { d: ProjectData; p: AiProject; onClose: () => void }) {
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const ref = useDialog(onClose);
+  const from = p.kind === "pitch" ? p.pitch_stage : p.stage;
+  const ok = !!reason && !!note.trim();
+  return (
+    <div className="dlg-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        ref={ref}
+        className="dlg drop-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dpH"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ok) return;
+          dropProject(p, reason, note);
+          onClose();
+          showToast(`${p.code} dropped. Restore it from its panel any time.`);
+        }}
+      >
+        <p className="label">Drop {p.kind === "pitch" ? "pitch" : "project"}</p>
+        <h3 id="dpH">
+          {p.code} {p.title}
+        </h3>
+        <p className="meta">
+          It&apos;s in {from}. It stops counting as {p.kind === "pitch" ? "an open pitch" : "in production"}, leaves everyone&apos;s workload and can&apos;t turn stuck. You can restore it later.
+        </p>
+        <fieldset className="xf drop-why">
+          <legend>
+            Why is it dropped? <span className="req">*</span>
+          </legend>
+          <div className="drop-opts" role="radiogroup" aria-label="Reason">
+            {d.c.dropReasons.map((r) => (
+              <button key={r} type="button" role="radio" className="pp" aria-checked={reason === r} onClick={() => setReason(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label className="xf">
+          <span>
+            What happened <span className="req">*</span>
+          </span>
+          <textarea rows={3} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Client paused the campaign until Q2; no budget this year." required />
+        </label>
+        <div className="dlg-acts">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-danger" type="submit" disabled={!ok}>
+            Drop {p.kind === "pitch" ? "pitch" : "project"}
           </button>
         </div>
       </form>

@@ -9,6 +9,8 @@ import {
   fmtDay,
   health,
   HEALTH_LABEL,
+  isDropped,
+  droppedFrom,
   isGate,
   klDay,
   isPitchOutcome,
@@ -30,7 +32,9 @@ import { Clapper } from "./Clapper";
 import { cx } from "../ui";
 import { FilterMenu, type FilterOption } from "../board/Filters";
 import { Avatars, HealthBadge, HScroll, WeightPill, NotSetUp, useProjectData, WhoAvatar, type ProjectData } from "./common";
-import { HandoverDialog, ReasonDialog, requestMove, type Handover } from "./Dialogs";
+import { DropDialog, HandoverDialog, ReasonDialog, requestMove, type Handover } from "./Dialogs";
+import { restoreProject } from "@/lib/project-actions";
+import { showToast } from "../Toaster";
 import { newAt, ProjectDrawer } from "./ProjectDrawer";
 
 type View = "pipeline" | "table" | "calendar";
@@ -55,6 +59,7 @@ export function ProjectsPage() {
   const setOpen = (id: string | null) => setUI({ openProject: id });
   const [handover, setHandover] = useState<Handover | null>(null);
   const [reason, setReason] = useState<string | null>(null);
+  const [dropping, setDropping] = useState<string | null>(null);
   const { db, c, me } = d;
   const last = lastStage(c);
 
@@ -73,7 +78,7 @@ export function ProjectsPage() {
   if (!me) return null;
 
   const ofKind = all.filter((p) => (kind === "pitches" ? p.kind === "pitch" : p.kind !== "pitch"));
-  const healthOf = (p: AiProject) => (p.stage === last || p.kind === "pitch" ? "done" : health(db, c, p, d.cards.get(p.id), d.now).k);
+  const healthOf = (p: AiProject) => (p.stage === last || p.kind === "pitch" || isDropped(p) ? "done" : health(db, c, p, d.cards.get(p.id), d.now).k);
   const whoKeys = (p: AiProject) => assignees(db, p).map((w) => w.key);
   const list = ofKind
     .filter((p) => !mine || p.assignee_ids.includes(me.id))
@@ -86,17 +91,25 @@ export function ProjectsPage() {
       return !t || `${p.title} ${p.code} ${p.old_code ?? ""} ${assignees(db, p).map((w) => w.name).join(" ")}`.toLowerCase().includes(t);
     });
 
-  const active = all.filter((p) => p.kind !== "pitch" && p.stage !== last);
+  const live = all.filter((p) => !isDropped(p));
+  const active = live.filter((p) => p.kind !== "pitch" && p.stage !== last);
   const ok = active.filter((p) => health(db, c, p, d.cards.get(p.id), d.now).k === "healthy").length;
   const need = active.length - ok;
   // Header pills: how many projects in production are in each health, empty ones left out (On track always shows).
   const healthCounts = (["healthy", "at-risk", "stuck", "ack"] as const)
     .map((k) => [k, active.filter((p) => health(db, c, p, d.cards.get(p.id), d.now).k === k).length] as const)
     .filter(([k, n]) => n > 0 || k === "healthy");
-  const openPitch = all.filter((p) => p.kind === "pitch" && pitchOpen(c).includes(p.pitch_stage ?? "")).length;
+  const openPitch = live.filter((p) => p.kind === "pitch" && pitchOpen(c).includes(p.pitch_stage ?? "")).length;
   const first = me.name.split(" ")[0];
   const move = (p: AiProject, to: string) => requestMove(d, p, to, setHandover);
-  const ctx: Ctx = { d, open: setOpen, add: (pitch, stage) => setOpen(newAt(pitch, stage)), move, notStuck: setReason };
+  // Out of Dropped onto a stage: restore it, then move it there if that's not where it stopped.
+  const restore = (p: AiProject, to?: string) => {
+    restoreProject(p);
+    const back = { ...p, dropped_at: null };
+    if (to && to !== droppedFrom(p)) move(back, to);
+    else showToast(`${p.code} restored to ${droppedFrom(p)}.`);
+  };
+  const ctx: Ctx = { d, open: setOpen, add: (pitch, stage) => setOpen(newAt(pitch, stage)), move, notStuck: setReason, drop: setDropping, restore };
 
   // Filter options, each with how many it would show.
   const count = (test: (p: AiProject) => boolean) => ofKind.filter(test).length;
@@ -268,15 +281,16 @@ export function ProjectsPage() {
       </section>
 
       {open && (open.startsWith("new") || db.ai_projects[open]) && (
-        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => move(db.ai_projects[open], to)} onReason={() => setReason(open)} />
+        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => move(db.ai_projects[open], to)} onReason={() => setReason(open)} onDrop={() => setDropping(open)} onRestore={(to) => restore(db.ai_projects[open], to)} />
       )}
       {handover && <HandoverDialog d={d} h={handover} onClose={() => setHandover(null)} />}
       {reason && db.ai_projects[reason] && <ReasonDialog p={db.ai_projects[reason]} onClose={() => setReason(null)} />}
+      {dropping && db.ai_projects[dropping] && !isDropped(db.ai_projects[dropping]) && <DropDialog d={d} p={db.ai_projects[dropping]} onClose={() => setDropping(null)} />}
     </div>
   );
 }
 
-type Ctx = { d: ProjectData; open: (id: string) => void; add: (pitch: boolean, stage: string) => void; move: (p: AiProject, to: string) => void; notStuck: (id: string) => void };
+type Ctx = { d: ProjectData; open: (id: string) => void; add: (pitch: boolean, stage: string) => void; move: (p: AiProject, to: string) => void; notStuck: (id: string) => void; drop: (id: string) => void; restore: (p: AiProject, to?: string) => void };
 
 function tone(d: ProjectData, s: string, pitches: boolean) {
   const { c } = d;
@@ -287,18 +301,22 @@ function tone(d: ProjectData, s: string, pitches: boolean) {
   return names.indexOf(s) < names.findIndex((x) => isGate(c, x)) ? "warn" : "pp";
 }
 
+const DROPPED = "\u0000dropped";
+
 function Pipeline({ ctx, list, pitches }: { ctx: Ctx; list: AiProject[]; pitches: boolean }) {
   const { d } = ctx;
   const { c, db } = d;
   const [over, setOver] = useState<string | null>(null);
   const stages = pitches ? c.pitchStages : stageNames(c);
   const idle = Object.values(db.people).filter((p) => p.active);
+  const dropped = list.filter(isDropped).sort((a, b) => Date.parse(b.dropped_at!) - Date.parse(a.dropped_at!));
+  const live = list.filter((p) => !isDropped(p));
   return (
     <>
       <HScroll className="pipe reveal" hint="Scroll sideways to see every stage">
-        <div className={cx("pipe-cols", pitches && "fit")}>
+        <div className={cx("pipe-cols", pitches && "fit")} style={pitches ? { ["--cols" as string]: stages.length + 1 } : undefined}>
           {stages.map((s) => {
-            let items = list.filter((p) => (pitches ? p.pitch_stage : p.stage) === s);
+            let items = live.filter((p) => (pitches ? p.pitch_stage : p.stage) === s);
             const terminal = pitches ? isPitchOutcome(c, s) : s === lastStage(c);
             // Finished ones: newest first, and they never drop off.
             if (terminal) items = items.sort((a, b) => Date.parse(b.stage_entered_at) - Date.parse(a.stage_entered_at));
@@ -317,7 +335,8 @@ function Pipeline({ ctx, list, pitches }: { ctx: Ctx; list: AiProject[]; pitches
                   e.preventDefault();
                   setOver(null);
                   const p = db.ai_projects[e.dataTransfer.getData("text/x-project")];
-                  if (p) ctx.move(p, s);
+                  if (p && isDropped(p)) ctx.restore(p, s);
+                  else if (p) ctx.move(p, s);
                 }}
               >
                 <div className="stage-head">
@@ -354,14 +373,50 @@ function Pipeline({ ctx, list, pitches }: { ctx: Ctx; list: AiProject[]; pitches
               </section>
             );
           })}
+          <section
+            className={cx("stage-col", over === DROPPED && "over")}
+            data-tone="drop"
+            aria-label="Dropped"
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (over !== DROPPED) setOver(DROPPED);
+            }}
+            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setOver(null);
+              const p = db.ai_projects[e.dataTransfer.getData("text/x-project")];
+              if (p && !isDropped(p)) ctx.drop(p.id);
+            }}
+          >
+            <div className="stage-head">
+              <b>Dropped</b>
+              <span className="chip term">Stopped</span>
+              <span className="n">{dropped.length}</span>
+            </div>
+            <div className="stage-body">
+              <div className="deliv dropped">
+                {dropped.map((p) => (
+                  <button key={p.id} type="button" draggable onDragStart={(e) => e.dataTransfer.setData("text/x-project", p.id)} onClick={() => ctx.open(p.id)}>
+                    <b>{p.title}</b>
+                    <span className="meta">
+                      {p.code} · from {droppedFrom(p)}
+                    </span>
+                    {p.drop_reason && <span className="why">{p.drop_reason}</span>}
+                  </button>
+                ))}
+              </div>
+              {!dropped.length && <span className="stage-empty drop-empty">Drag a {pitches ? "pitch" : "project"} here if it stops part-way.</span>}
+            </div>
+          </section>
         </div>
       </HScroll>
       <p className="meta">
         {pitches ? (
-          "Drag a pitch to change its stage."
+          "Drag a pitch to change its stage, or to Dropped if it stops before an outcome."
         ) : (
           <>
-            Drag a card to another stage, or open it. Every move asks who takes it next; leaving an <b>Approval</b> stage forward also needs the lead&apos;s approval. The strip under a card compares its estimate with the due date.
+            Drag a card to another stage, or open it. Every move asks who takes it next; leaving an <b>Approval</b> stage forward also needs the lead&apos;s approval. The strip under a card compares its estimate with the due date. If one stops part-way, drag it to <b>Dropped</b>.
           </>
         )}
       </p>
@@ -458,7 +513,7 @@ function Table({ ctx, list, pitches }: { ctx: Ctx; list: AiProject[]; pitches: b
   const stages = pitches ? c.pitchStages : stageNames(c);
   const rows = list.map((p) => {
     const h = health(db, c, p, d.cards.get(p.id), now);
-    const done = p.kind === "pitch" || p.stage === lastStage(c);
+    const done = p.kind === "pitch" || p.stage === lastStage(c) || isDropped(p);
     return {
       p,
       h,
@@ -466,14 +521,14 @@ function Table({ ctx, list, pitches }: { ctx: Ctx; list: AiProject[]; pitches: b
       e: estimate(c, d.vBoard, p, now),
       sch: schedule(c, d.vBoard, p, now),
       who: assignees(db, p),
-      stage: pitches ? (p.pitch_stage ?? "") : p.stage,
+      stage: isDropped(p) ? `Dropped · from ${droppedFrom(p)}` : pitches ? (p.pitch_stage ?? "") : p.stage,
     };
   });
   type Row = (typeof rows)[number];
   const val: Record<SortKey, (r: Row) => string | number> = {
     code: (r) => Number(/(\d+)$/.exec(r.p.code)?.[1] ?? 0),
     title: (r) => r.p.title.toLowerCase(),
-    stage: (r) => stages.indexOf(r.stage),
+    stage: (r) => (isDropped(r.p) ? stages.length : stages.indexOf(r.stage)),
     pkg: (r) => mainPackage(c, r.p).toLowerCase(),
     who: (r) => (r.who[0]?.name ?? "~").toLowerCase(),
     wt: (r) => weight(c, r.p),
@@ -554,7 +609,7 @@ function Table({ ctx, list, pitches }: { ctx: Ctx; list: AiProject[]; pitches: b
                 <>
                   <td className="num">{p.due_date ? <span className={sch === "overdue" ? "late-text" : ""}>{fmtDay(dayStart(p.due_date), true)}</span> : <span className="meta">—</span>}</td>
                   <td className="num meta">{e ? fmtDay(e, true) : "—"}</td>
-                  <td>{done ? <span className="c-badge c-badge-neutral">Delivered</span> : <HealthBadge h={h} />}</td>
+                  <td>{isDropped(p) ? <span className="c-badge c-badge-neutral">Dropped</span> : done ? <span className="c-badge c-badge-neutral">Delivered</span> : <HealthBadge h={h} />}</td>
                 </>
               )}
             </tr>
@@ -575,7 +630,7 @@ function Calendar({ ctx, list }: { ctx: Ctx; list: AiProject[] }) {
   const DAYMS = 86_400_000;
   const start = Date.UTC(y, m, 1) - new Date(Date.UTC(y, m, 1)).getUTCDay() * DAYMS;
   const evs: Record<string, { id: string; t: string; cls: string }[]> = {};
-  for (const p of list.filter((x) => x.stage !== lastStage(c))) {
+  for (const p of list.filter((x) => x.stage !== lastStage(c) && !isDropped(x))) {
     if (p.due_date) (evs[p.due_date] ||= []).push({ id: p.id, t: p.title, cls: cx("ev due", schedule(c, d.vBoard, p, now) === "overdue" && "bad") });
     const e = estimate(c, d.vBoard, p, now);
     if (e) (evs[klDay(e)] ||= []).push({ id: p.id, t: `Est. ${p.title}`, cls: "ev est" });

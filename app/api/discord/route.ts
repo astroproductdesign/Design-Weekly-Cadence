@@ -34,7 +34,7 @@ export async function DELETE(request: Request) {
   return error ? notSetUp(error) : reply({ ok: true });
 }
 
-/** { type: "test" } | { type: "move", id } | { type: "new" | "pitch", id } | { type: "stuck" } */
+/** { type: "test" } | { type: "move", id } | { type: "new" | "pitch" | "drop", id } | { type: "stuck" } */
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { type?: unknown; id?: unknown };
   const c = clients();
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       return ok ? reply({ ok: true }) : reply({ error: "Discord refused the message. The webhook may have been deleted: replace the link." }, 502);
     }
     if (body.type === "stuck") return reply({ result: await postStuck(c.admin, origin) });
-    if ((body.type === "move" || body.type === "new" || body.type === "pitch") && typeof body.id === "string")
+    if ((body.type === "move" || body.type === "new" || body.type === "pitch" || body.type === "drop") && typeof body.id === "string")
       return reply({ result: await postEvent(c.admin, body.type, body.id, origin) });
     return reply({ error: "Unknown request." }, 400);
   } catch {
