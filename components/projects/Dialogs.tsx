@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, LinkSimple, X } from "@phosphor-icons/react";
-import { createProject, dropProject, linkTask, moveProject, setPitchStage, setStuckNote, updateProject } from "@/lib/project-actions";
-import { cost, firstStage, isGate, lastStage, minPrice, nextCode, pitchOpen, pkg, rm, stageNames, weight } from "@/lib/projects";
+import { createProject, dropProject, linkTask, moveProject, setOutcomeNote, setPitchStage, setStuckNote, updateProject } from "@/lib/project-actions";
+import { cost, firstStage, isGate, isPitchOutcome, lastStage, minPrice, nextCode, pitchOpen, pitchWon, pkg, rm, stageNames, weight } from "@/lib/projects";
 import { activePeople } from "@/lib/queries";
 import { useStore } from "@/lib/store";
 import type { AiProject, ProjectKind } from "@/lib/types";
@@ -14,15 +14,16 @@ import { DatePicker, MultiSelect, Select } from "../fields";
 import { Avatar, cx } from "../ui";
 import { useProjectData, WeightPill, type ProjectData } from "./common";
 
-export type Handover = { id: string; from: string; to: string; gate: boolean };
+/** A stage move waiting on a dialog. `outcome`: a pitch going to Won or Lost, which needs a reason. */
+export type Handover = { id: string; from: string; to: string; gate: boolean; outcome?: boolean; edit?: boolean };
 
-/** Drop on a stage or "Move to": pitches change straight away; projects ask who takes it next. */
+/** Drop on a stage or "Move to": pitches change straight away (Won / Lost ask why); projects ask who takes it next. */
 export function requestMove(d: ProjectData, p: AiProject, to: string, open: (h: Handover) => void) {
   if (p.kind === "pitch") {
-    if (d.c.pitchStages.includes(to) && p.pitch_stage !== to) {
-      setPitchStage(p, to);
-      showToast(`${p.title}: ${to}`);
-    }
+    if (!d.c.pitchStages.includes(to) || p.pitch_stage === to) return;
+    if (isPitchOutcome(d.c, to)) return open({ id: p.id, from: p.pitch_stage ?? "", to, gate: false, outcome: true });
+    setPitchStage(p, to);
+    showToast(`${p.title}: ${to}`);
     return;
   }
   const list = stageNames(d.c);
@@ -74,6 +75,77 @@ function useActivePeople() {
 }
 
 export function HandoverDialog({ d, h, onClose }: { d: ProjectData; h: Handover; onClose: () => void }) {
+  const p = d.db.ai_projects[h.id];
+  if (!p) return null;
+  return h.outcome ? <OutcomeDialog d={d} p={p} to={h.edit ? undefined : h.to} onClose={onClose} /> : <StageHandover d={d} h={h} onClose={onClose} />;
+}
+
+/**
+ * Why a pitch was won or lost. Required: asked on every move into Won or Lost,
+ * and when adding or editing the reason later (no `to`).
+ */
+export function OutcomeDialog({ d, p, to, onClose }: { d: ProjectData; p: AiProject; to?: string; onClose: () => void }) {
+  const stage = to ?? p.pitch_stage ?? "";
+  const won = stage === pitchWon(d.c);
+  const editing = !to;
+  const [note, setNote] = useState(editing ? (p.outcome_note ?? "") : "");
+  const ref = useDialog(onClose);
+  const ok = !!note.trim();
+  return (
+    <div className="dlg-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        ref={ref}
+        className="dlg drop-dlg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ocH"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ok) return;
+          if (editing) {
+            setOutcomeNote(p, note);
+            showToast("Reason saved.");
+          } else {
+            setPitchStage(p, stage, note);
+            if (won) confetti(innerWidth / 2, innerHeight / 3);
+            showToast(`${p.code} marked as ${stage.toLowerCase()}.`);
+          }
+          onClose();
+        }}
+      >
+        <p className="label">{editing ? `Pitch ${stage.toLowerCase()} · reason` : `Pitch ${won ? "won" : "lost"}`}</p>
+        <h3 id="ocH">
+          {p.code} {p.title}
+        </h3>
+        {!editing && <p className="meta">It&apos;s in {p.pitch_stage}. {won ? "Won" : "Lost"} pitches count towards the win rate.</p>}
+        <label className="xf">
+          <span>
+            Why did we {won ? "win" : "lose"} it? <span className="req">*</span>
+          </span>
+          <textarea
+            rows={3}
+            value={note}
+            maxLength={500}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={won ? "e.g. Client loved the animated route; we came in under their budget." : "e.g. Client went with an in-house team; our timeline was longer."}
+            required
+          />
+        </label>
+        <span className="meta oc-count">{note.length} / 500</span>
+        <div className="dlg-acts">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className={cx("btn", editing ? "btn-primary" : won ? "btn-ok" : "btn-danger")} type="submit" disabled={!ok}>
+            {editing ? "Save reason" : won ? "Mark as won" : "Mark as lost"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function StageHandover({ d, h, onClose }: { d: ProjectData; h: Handover; onClose: () => void }) {
   const p = d.db.ai_projects[h.id];
   const multi = h.to === d.c.multiStage;
   const needLead = h.gate && d.c.leadApproval;

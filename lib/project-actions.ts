@@ -90,9 +90,24 @@ export function restoreProject(p: AiProject) {
   patchRow("ai_projects", p.id, { dropped_at: null, dropped_by: null, drop_reason: null, drop_note: null, stage_entered_at: new Date().toISOString() });
 }
 
-export function setPitchStage(p: AiProject, stage: string) {
-  patchRow("ai_projects", p.id, { pitch_stage: stage });
-  if (stage !== p.pitch_stage && isPitchOutcome(aiConfig(db()), stage)) notifyDiscord("pitch", p.id);
+/**
+ * Change a pitch's stage. Won or Lost needs the reason (the dialog asks for it);
+ * moving back to an open stage clears it, since the pitch is undecided again.
+ */
+export function setPitchStage(p: AiProject, stage: string, note?: string) {
+  const outcome = isPitchOutcome(aiConfig(db()), stage);
+  const why = outcome
+    ? { outcome_note: note?.trim() || null, outcome_by: getCurrentPersonId(), outcome_at: new Date().toISOString() }
+    : p.outcome_note || p.outcome_at
+      ? { outcome_note: null, outcome_by: null, outcome_at: null }
+      : {};
+  patchRow("ai_projects", p.id, { pitch_stage: stage, ...why });
+  if (stage !== p.pitch_stage && outcome) notifyDiscord("pitch", p.id);
+}
+
+/** Add or change the reason on a pitch that's already won or lost. */
+export function setOutcomeNote(p: AiProject, note: string) {
+  patchRow("ai_projects", p.id, { outcome_note: note.trim() || null, outcome_by: getCurrentPersonId(), outcome_at: new Date().toISOString() });
 }
 
 export function setStuckNote(p: AiProject, note: string | null) {

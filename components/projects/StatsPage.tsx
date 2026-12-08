@@ -143,6 +143,7 @@ export function StatsPage() {
       {open && db.ai_projects[open] && (
         <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => requestMove(d, db.ai_projects[open], to, setHandover)} onReason={() => setReason(open)}
           onDrop={() => setDropping(open)}
+          onOutcome={() => setHandover({ id: open, from: "", to: "", gate: false, outcome: true, edit: true })}
           onRestore={(to) => {
             const p = db.ai_projects[open];
             restoreProject(p);
@@ -537,9 +538,9 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
       ["Delivered", "ID", "Title", "Package", "Weight"],
       ...deliv.map((p) => [klDay(at(p)), p.code, p.title, mainPackage(c, p), weight(c, p)]),
       [],
-      ["Pitch", "Title", "Package", "Outcome", ...(d.seeMoney ? ["Baseline cost"] : [])],
-      ...decided.map((p) => [p.code, p.title, mainPackage(c, p), p.pitch_stage, ...(d.seeMoney ? [cost(d.money, p)] : [])]),
-      ...droppedPitches.map((p) => [p.code, p.title, mainPackage(c, p), "Dropped", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+      ["Pitch", "Title", "Package", "Outcome", "Reason", ...(d.seeMoney ? ["Baseline cost"] : [])],
+      ...decided.map((p) => [p.code, p.title, mainPackage(c, p), p.pitch_stage, p.outcome_note ?? "", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+      ...droppedPitches.map((p) => [p.code, p.title, mainPackage(c, p), "Dropped", p.drop_note ?? "", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
       [],
       ["Dropped", "ID", "Title", "Kind", "Package", "Dropped from", "Reason", "What happened", "Days in"],
       ...drops.map((p) => [klDay(ms(p.dropped_at)), p.code, p.title, p.kind, mainPackage(c, p), droppedFrom(p), p.drop_reason ?? "", p.drop_note ?? "", daysIn(p)]),
@@ -737,6 +738,7 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
                 <th>Title</th>
                 <th>Package</th>
                 <th>Outcome</th>
+                <th>Reason</th>
                 {d.seeMoney && <th style={{ textAlign: "right" }}>Baseline cost</th>}
               </tr>
             </thead>
@@ -749,6 +751,7 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
                   </td>
                   <td>{mainPackage(c, p)}</td>
                   <td>{p.pitch_stage === pitchWon(c) ? <span className="mg good">✓ Won</span> : <span className="mg bad">✗ Lost</span>}</td>
+                  <td className="drop-note-cell">{p.outcome_note || <span className="oc-none">No reason recorded</span>}</td>
                   {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
                 </tr>
               ))}
@@ -762,6 +765,7 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
                   <td>
                     <span className="meta">Dropped · {p.drop_reason}</span>
                   </td>
+                  <td className="drop-note-cell">{p.drop_note}</td>
                   {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
                 </tr>
               ))}

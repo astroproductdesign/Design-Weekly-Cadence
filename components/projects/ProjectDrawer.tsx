@@ -8,6 +8,7 @@ import {
   droppedFrom,
   isDropped,
   isPitchOutcome,
+  pitchWon,
   ago,
   assignees,
   commentsOf,
@@ -53,6 +54,7 @@ export function ProjectDrawer({
   onReason,
   onDrop,
   onRestore,
+  onOutcome,
 }: {
   d: ProjectData;
   id: string;
@@ -62,6 +64,7 @@ export function ProjectDrawer({
   onReason: () => void;
   onDrop: () => void;
   onRestore: (to?: string) => void;
+  onOutcome: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   useEffect(() => {
@@ -99,7 +102,7 @@ export function ProjectDrawer({
       </Shell>
     );
   if (!p) return null;
-  return <ProjectView d={d} p={p} onClose={onClose} onMove={onMove} onReason={onReason} onDrop={onDrop} onRestore={onRestore} onEdit={() => setEditing(true)} />;
+  return <ProjectView d={d} p={p} onClose={onClose} onMove={onMove} onReason={onReason} onDrop={onDrop} onRestore={onRestore} onOutcome={onOutcome} onEdit={() => setEditing(true)} />;
 }
 
 /** "new" opens the empty form; "new:p:<stage>" / "new:x:<pitch stage>" start it in that stage. */
@@ -133,6 +136,7 @@ function ProjectView({
   onReason,
   onDrop,
   onRestore,
+  onOutcome,
   onEdit,
 }: {
   d: ProjectData;
@@ -142,6 +146,7 @@ function ProjectView({
   onReason: () => void;
   onDrop: () => void;
   onRestore: (to?: string) => void;
+  onOutcome: () => void;
   onEdit: () => void;
 }) {
   const { c, db, now } = d;
@@ -199,6 +204,36 @@ function ProjectView({
         </button>
       ),
     };
+  } else if (pitch && isPitchOutcome(c, p.pitch_stage)) {
+    // Won or lost: why, who said so and when.
+    const won = p.pitch_stage === pitchWon(c);
+    const by = p.outcome_by ? db.people[p.outcome_by]?.name.split(" ")[0] : null;
+    banner = p.outcome_note
+      ? {
+          tone: won ? "success" : "danger",
+          title: won ? "Won" : "Lost",
+          body: (
+            <>
+              {p.outcome_note}
+              <span className="meta drop-meta">{[by, p.outcome_at ? fmtDay(ms(p.outcome_at), true) : null].filter(Boolean).join(" · ")}</span>
+            </>
+          ),
+          action: (
+            <button type="button" className="action" onClick={onOutcome}>
+              Edit reason
+            </button>
+          ),
+        }
+      : {
+          tone: "warning",
+          title: `${won ? "Won" : "Lost"}, no reason yet`,
+          body: "This was set before reasons were asked for.",
+          action: (
+            <button type="button" className="action" onClick={onOutcome}>
+              Add a reason
+            </button>
+          ),
+        };
   } else if (pitch) banner = { tone: "info", title: `Pitch · ${p.pitch_stage}`, body: `A pitch stays in ${list[0]}, so it counts in pipeline weight and workload until it's deleted (as in the tracker).` };
   else if (done) banner = { tone: "success", title: "Delivered", body: fmtDay(deliveredAt(c, p, moves), true) };
   else if (h.inFirst) banner = { tone: "success", title: "On track", body: `Projects in ${list[0]} are always green.` };

@@ -100,6 +100,10 @@ export type AiProject = Audit & {
   dropped_by?: string | null;
   drop_reason?: string | null;
   drop_note?: string | null;
+  /** Pitches only: why it was won or lost, who said so and when. Null while the pitch is open. */
+  outcome_note?: string | null;
+  outcome_by?: string | null;
+  outcome_at?: string | null;
 };
 
 export type AiMove = {
