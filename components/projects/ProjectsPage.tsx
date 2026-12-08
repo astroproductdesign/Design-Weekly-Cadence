@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarBlank, CaretDown, CaretLeft, CaretRight, CaretUp, Kanban, MagnifyingGlass, NotePencil, Plus, Table as TableIcon, X, type Icon } from "@phosphor-icons/react";
+import { CalendarBlank, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBarHorizontal, Kanban, MagnifyingGlass, NotePencil, Plus, Table as TableIcon, X, type Icon } from "@phosphor-icons/react";
 import {
   assignees,
   dayStart,
@@ -15,9 +15,8 @@ import {
   klDay,
   isPitchOutcome,
   lastStage,
-  pitchLost,
   pitchOpen,
-  pitchWon,
+  stageTone,
   mainPackage,
   MONTH,
   schedule,
@@ -36,13 +35,16 @@ import { DropDialog, HandoverDialog, ReasonDialog, requestMove, type Handover } 
 import { restoreProject } from "@/lib/project-actions";
 import { showToast } from "../Toaster";
 import { newAt, ProjectDrawer } from "./ProjectDrawer";
+import { Gantt } from "./Gantt";
 
-type View = "pipeline" | "table" | "calendar";
-type Kind = "projects" | "pitches";
+type View = "pipeline" | "table" | "calendar" | "gantt";
+// "all" only in the Gantt view, which shows projects and pitches together.
+type Kind = "projects" | "pitches" | "all";
 type Filters = { type: string[]; pkg: string[]; who: string[]; health: string[] };
 const NO_FILTERS: Filters = { type: [], pkg: [], who: [], health: [] };
 const VIEWS: { key: View; label: string; icon: Icon }[] = [
   { key: "pipeline", label: "Pipeline", icon: Kanban },
+  { key: "gantt", label: "Gantt", icon: ChartBarHorizontal },
   { key: "table", label: "Table", icon: TableIcon },
   { key: "calendar", label: "Calendar", icon: CalendarBlank },
 ];
@@ -77,7 +79,8 @@ export function ProjectsPage() {
   if (!d.ready) return <div className="wrap xp"><NotSetUp /></div>;
   if (!me) return null;
 
-  const ofKind = all.filter((p) => (kind === "pitches" ? p.kind === "pitch" : p.kind !== "pitch"));
+  const kindLabel = kind === "all" ? "projects and pitches" : kind;
+  const ofKind = all.filter((p) => (kind === "all" ? true : kind === "pitches" ? p.kind === "pitch" : p.kind !== "pitch"));
   const healthOf = (p: AiProject) => (p.stage === last || p.kind === "pitch" || isDropped(p) ? "done" : health(db, c, p, d.cards.get(p.id), d.now).k);
   const whoKeys = (p: AiProject) => assignees(db, p).map((w) => w.key);
   const list = ofKind
@@ -185,6 +188,7 @@ export function ProjectsPage() {
           <div className="c-segctl c-segctl-default" role="radiogroup" aria-label="Show">
             {(
               [
+                ...(view === "gantt" ? ([["all", "All", all.length]] as const) : []),
                 ["projects", "Projects", all.filter((p) => p.kind !== "pitch").length],
                 ["pitches", "Pitches", all.filter((p) => p.kind === "pitch").length],
               ] as const
@@ -206,7 +210,20 @@ export function ProjectsPage() {
           </div>
           <div className="c-segctl c-segctl-compact view-switch" role="radiogroup" aria-label="View">
             {VIEWS.map(({ key, label, icon: I }) => (
-              <button key={key} type="button" role="radio" className="c-seg" aria-checked={view === key} title={label} onClick={() => setView(key)}>
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                className="c-seg"
+                aria-checked={view === key}
+                title={label}
+                onClick={() => {
+                  setView(key);
+                  // The Gantt starts on everything; the other views don't have "All".
+                  if (key === "gantt" && view !== "gantt") setKind("all");
+                  else if (key !== "gantt" && kind === "all") setKind("projects");
+                }}
+              >
                 <I weight={view === key ? "fill" : "regular"} />
                 <span className="hide-sm">{label}</span>
               </button>
@@ -219,7 +236,7 @@ export function ProjectsPage() {
               <span className="lead">
                 <MagnifyingGlass />
               </span>
-              <input type="search" aria-label={`Search ${kind}`} placeholder={`Search ${kind}`} value={q} onChange={(e) => setQ(e.target.value)} />
+              <input type="search" aria-label={`Search ${kindLabel}`} placeholder={`Search ${kindLabel}`} value={q} onChange={(e) => setQ(e.target.value)} />
               {q && (
                 <button type="button" className="clear" aria-label="Clear search" onClick={() => setQ("")}>
                   <X />
@@ -235,7 +252,7 @@ export function ProjectsPage() {
               Only mine
             </button>
             <span className="bar-end meta">
-              {list.length} of {ofKind.length} {kind}
+              {list.length} of {ofKind.length} {kindLabel}
             </span>
           </div>
           {chips.length > 0 && (
@@ -275,6 +292,8 @@ export function ProjectsPage() {
           <Table ctx={ctx} list={list} pitches={kind === "pitches"} />
         ) : view === "calendar" ? (
           <Calendar ctx={ctx} list={list} />
+        ) : view === "gantt" ? (
+          <Gantt d={d} list={list} open={setOpen} />
         ) : (
           <Pipeline ctx={ctx} list={list} pitches={kind === "pitches"} />
         )}
@@ -293,12 +312,7 @@ export function ProjectsPage() {
 type Ctx = { d: ProjectData; open: (id: string) => void; add: (pitch: boolean, stage: string) => void; move: (p: AiProject, to: string) => void; notStuck: (id: string) => void; drop: (id: string) => void; restore: (p: AiProject, to?: string) => void };
 
 function tone(d: ProjectData, s: string, pitches: boolean) {
-  const { c } = d;
-  if (pitches) return s === pitchWon(c) ? "ok" : s === pitchLost(c) ? "bad" : "warn";
-  if (s === lastStage(c)) return "ok";
-  if (isGate(c, s)) return "info";
-  const names = stageNames(c);
-  return names.indexOf(s) < names.findIndex((x) => isGate(c, x)) ? "warn" : "pp";
+  return stageTone(d.c, s, pitches);
 }
 
 const DROPPED = "\u0000dropped";

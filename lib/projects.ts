@@ -405,6 +405,15 @@ export function nextCode(db: DB, prefix: string) {
 
 // Pitch stages: any number of open stages, then the two outcomes (won, lost) last.
 export const pitchOpen = (c: AiConfig) => c.pitchStages.slice(0, -2);
+
+/** A stage's colour on the board: before the first approval stage orange, approval stages blue, after them purple, delivery green; pitches orange until won (green) or lost (red). */
+export function stageTone(c: AiConfig, s: string, pitch: boolean): "warn" | "info" | "pp" | "ok" | "bad" {
+  if (pitch && c.pitchStages.includes(s)) return s === c.pitchStages[c.pitchStages.length - 2] ? "ok" : s === c.pitchStages[c.pitchStages.length - 1] ? "bad" : "warn";
+  const list = c.stages.map((x) => x.name);
+  if (s === list[list.length - 1]) return "ok";
+  if (c.stages.find((x) => x.name === s)?.gate) return "info";
+  return list.indexOf(s) < c.stages.findIndex((x) => x.gate) ? "warn" : "pp";
+}
 export const pitchWon = (c: AiConfig) => c.pitchStages[c.pitchStages.length - 2];
 export const pitchLost = (c: AiConfig) => c.pitchStages[c.pitchStages.length - 1];
 export const isPitchOutcome = (c: AiConfig, s: string | null) => !!s && c.pitchStages.indexOf(s) >= c.pitchStages.length - 2;

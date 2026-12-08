@@ -105,9 +105,12 @@ export function setPitchStage(p: AiProject, stage: string, note?: string) {
   if (stage !== p.pitch_stage && outcome) notifyDiscord("pitch", p.id);
 }
 
-/** Add or change the reason on a pitch that's already won or lost. */
+/**
+ * Add or change the reason on a pitch that's already won or lost. Keeps
+ * outcome_at as it is: that's the day it was decided (the Gantt ends the bar there).
+ */
 export function setOutcomeNote(p: AiProject, note: string) {
-  patchRow("ai_projects", p.id, { outcome_note: note.trim() || null, outcome_by: getCurrentPersonId(), outcome_at: new Date().toISOString() });
+  patchRow("ai_projects", p.id, { outcome_note: note.trim() || null, outcome_by: getCurrentPersonId() });
 }
 
 export function setStuckNote(p: AiProject, note: string | null) {

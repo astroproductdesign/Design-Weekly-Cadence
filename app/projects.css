@@ -787,3 +787,119 @@
 /* Dropped in the panel's stage controls. */
 .xp .steps.is-dropped i { opacity: .45; }
 .xp .c-seg.seg-drop[aria-checked="true"] { background: var(--sunken); color: var(--ink-2); }
+
+/* KULT projects → Gantt. Name column (sticky) + month columns; work strip on top.
+   Stage colours are the Collabrium accents in stage order; plan = faded stripes,
+   past due = red stripes, dropped = grey, pitch = light stripes over its stage. */
+.xp .gantt { display: grid; gap: 12px; padding: 4px 0 8px; min-width: 0; }
+.xp .gt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.xp .gt-period, .xp .gt-zoom { display: inline-flex; align-items: center; gap: 4px; }
+.xp .gt-zoom .icon-btn:disabled { opacity: .35; cursor: default; }
+.xp .gt-end { margin-left: auto; display: inline-flex; gap: 8px; }
+.xp .gantt { --gt-name: 248px; --pitch-bg: #c9f5f2; --pitch-ink: #00807f; }
+.xp .gt-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--surface); }
+.xp .gt-grid { display: grid; width: max-content; }
+.xp .gt-row { display: contents; }
+.xp .gt-name { position: sticky; left: 0; z-index: 3; background: var(--surface); border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); padding: 8px 12px; display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; text-align: left; min-height: 60px; }
+.xp button.gt-name:hover { background: var(--ground); }
+.xp .gt-name b { font-size: 13px; line-height: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xp .gt-name .meta { font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.xp .gt-code { display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; font-weight: 800; color: var(--muted); }
+.xp .gt-code .c-tag { font-size: 10px; line-height: 14px; padding: 0 6px; }
+.xp .gt-person { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
+.xp .gt-person > span { display: grid; }
+.xp .gt-head { min-height: 40px; }
+.xp .gt-months { display: flex; border-bottom: 1px solid var(--line-soft); }
+.xp .gt-months span { flex: none; overflow: hidden; white-space: nowrap; padding: 12px 8px; font-size: 11px; line-height: 16px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border-left: 1px solid var(--line-soft); }
+.xp .gantt .gt-months > span { padding-bottom: 16px; }
+.xp .gt-months span.in { color: var(--ink); background: var(--ground); }
+.xp .gt-months span.now { color: var(--p-orange); }
+.xp .gt-months span.jan, .xp .gt-vel > div.jan, .xp .gt-cols span.jan { border-left: 2px solid var(--line); }
+.xp .gt-work { background: var(--ground); min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+.xp .gt-work .meta { white-space: normal; font-size: 11px; line-height: 14px; }
+.xp .gt-vel { display: flex; background: var(--ground); border-bottom: 1px solid var(--line-soft); }
+/* One cell per month, one line: projects running and their weight; the tint deepens with the weight. */
+.xp .gt-vel > div { flex: none; overflow: hidden; position: relative; border-left: 1px solid var(--line-soft); padding: 0 8px; height: 36px; display: flex; align-items: center; gap: 6px; background: color-mix(in srgb, var(--warn) calc(var(--heat) * .32), var(--surface)); font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; }
+.xp .gt-vel > div.is-empty { background: var(--surface); }
+.xp .gt-vel b { font-size: 15px; line-height: 20px; font-weight: 900; color: var(--ink); }
+.xp .gt-vel .is-empty b, .xp .gt-vel .is-empty .gt-w { color: var(--faint); }
+.xp .gt-vel .is-peak b { color: var(--warn-ink); }
+.xp .gt-vel .is-peak { box-shadow: inset 0 -3px 0 var(--warn); }
+.xp .gt-vel .gt-w { font-size: 11px; line-height: 14px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.xp .gt-vel.is-tight > div { padding: 0 4px; justify-content: center; }
+.xp .gt-vel.is-tight .gt-w { display: none; }
+.xp .gt-vel .wt-pill { background: rgba(255,255,255,.6); height: 18px; padding: 0 6px; }
+.xp .gt-vel .is-empty .wt-pill { color: var(--faint); background: transparent; }
+.xp .gt-name .meta .wt-pill { flex: none; height: 18px; }
+.xp .gt-who { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.xp .gt-ico { vertical-align: -2px; font-size: 12px; }
+/* Week marks: a tick at each Monday along the bottom of the month row; dates when there's room. */
+.xp .gt-months { position: relative; }
+.xp .gt-weeks { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; pointer-events: none; }
+.xp .gt-weeks.is-hidden { display: none; }
+.xp .gt-weeks i { position: absolute; bottom: 0; width: 1px; height: 6px; background: var(--line); }
+.xp .gt-weeks b { position: absolute; bottom: 1px; left: 3px; font-size: 9px; line-height: 10px; font-weight: 700; font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; }
+.xp .gt-vel .gt-diff { font-size: 11px; line-height: 14px; font-weight: 800; }
+.xp .gt-vel .gt-diff.up { color: var(--warn-ink); }
+.xp .gt-vel .gt-diff.down { color: var(--ok-ink); }
+/* Months + Capacity: a band pinned under the site's top bar; the rows below scroll sideways and it follows. */
+.xp .gantt > * { min-width: 0; }
+.xp .gt-pin { position: sticky; top: var(--top); z-index: 8; background: var(--surface); border: 1px solid var(--line-soft); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; box-shadow: 0 6px 10px -8px rgba(0,0,0,.2); }
+.xp .gt-pin-x { overflow: hidden; border-radius: var(--r-md) var(--r-md) 0 0; }
+.xp .gt-pin + .gt-scroll { margin-top: -12px; border-top: 0; border-radius: 0 0 var(--r-md) var(--r-md); }
+.xp .gt-pin .gt-head { border-bottom: 1px solid var(--line-soft); }
+.xp .gt-track { position: relative; min-height: 60px; border-bottom: 1px solid var(--line-soft); }
+.xp .gt-cols { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.xp .gt-cols span { flex: none; border-left: 1px solid var(--line-soft); }
+.xp .gt-cols span.busy { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.xp .gt-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--p-orange); z-index: 2; pointer-events: none; }
+.xp .gt-piece { position: absolute; top: 12px; height: 22px; padding: 0 6px; border: 0; background: var(--sh2, var(--sunken)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--si, var(--ink)) 30%, transparent); cursor: pointer; z-index: 1; overflow: hidden; text-align: left; }
+/* A new stage starts: a solid divider in the stage's ink colour. */
+.xp .gt-piece.has-div { box-shadow: inset 3px 0 0 var(--si, var(--ink)), inset 0 0 0 1px color-mix(in srgb, var(--si, var(--ink)) 30%, transparent); }
+.xp .gt-stage { display: block; font-size: 10px; line-height: 22px; font-weight: 800; color: var(--si, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: clip; pointer-events: none; }
+.xp .gt-lanes .gt-stage { line-height: 16px; }
+.xp .gt-piece:hover { filter: brightness(1.06) saturate(1.1); z-index: 2; }
+.xp .gt-piece:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; z-index: 2; }
+.xp .gt-piece[data-tone="pitch"] { --sh2: var(--pitch-bg); --si: var(--pitch-ink); }
+.xp .gt-piece.is-pitch { background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgba(255,255,255,.6) 5px 8px); }
+.xp .gt-piece.is-plan { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--si, var(--ink)) 45%, transparent); background-image: repeating-linear-gradient(90deg, transparent 0 6px, color-mix(in srgb, var(--sh2) 70%, transparent) 6px 12px); }
+.xp .gt-piece.is-over { --si: var(--danger-ink); background: var(--danger-bg-2) repeating-linear-gradient(135deg, transparent 0 5px, rgba(255,255,255,.55) 5px 8px); }
+.xp .gt-piece.is-dropped { --si: var(--ink-2); background: var(--sunken); }
+.xp .gt-piece.is-open { -webkit-mask-image: linear-gradient(90deg, #000 40%, transparent); mask-image: linear-gradient(90deg, #000 40%, transparent); }
+.xp .gt-due { position: absolute; top: 8px; width: 2px; height: 32px; margin-left: -1px; background: var(--ink); pointer-events: none; z-index: 2; }
+.xp .gt-due::after { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 2px; background: var(--ink); transform: rotate(45deg); }
+.xp .gt-est { position: absolute; top: 8px; height: 32px; border-left: 2px dashed var(--info); pointer-events: none; z-index: 2; }
+.xp .gt-lbl { position: absolute; top: 38px; font-size: 11px; line-height: 14px; font-weight: 700; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.xp .gt-lanes { padding: 6px 0; }
+.xp .gt-lane { position: relative; height: 26px; }
+.xp .gt-lanes .gt-piece { top: 4px; height: 16px; }
+.xp .gt-lane-code { position: absolute; top: 4px; transform: translateX(-100%); padding-right: 6px; font-size: 10px; line-height: 16px; font-weight: 800; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.xp .gt-empty { grid-column: 1 / -1; margin: 16px; }
+/* "Running first": a heading row before the live work and before the finished work. */
+.xp .gt-group { grid-column: 1 / -1; background: var(--ground); border-bottom: 1px solid var(--line-soft); height: 30px; }
+.xp .gt-group .label { position: sticky; left: 0; display: inline-block; padding: 7px 12px; }
+.xp .gt-note { margin: 0; font-size: 12px; max-width: 90ch; }
+.xp .gt-tip { position: fixed; z-index: 80; display: grid; gap: 2px; max-width: 280px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--primary); color: var(--on-primary); box-shadow: var(--sh-3); font-size: 12px; line-height: 16px; pointer-events: none; }
+.xp .gt-tip b { font-size: 13px; line-height: 18px; }
+.xp .gt-tip .tip-hint { opacity: .7; margin-top: 2px; }
+@media (max-width: 760px) { .xp .gantt { --gt-name: 150px; } .xp .gt-end { margin-left: 0; } }
+
+/* The Gantt's Key (a popover, so outside .xp: board tones set here). */
+.gt-key { --warn-bg-2: #ffe7c4; --pp-bg-2: #ECDDFF; --pp-ink: #6b2fd1; display: grid; gap: 6px; padding: 12px 14px; min-width: 240px; }
+.gt-key-h { margin: 4px 0 0; font-size: 11px; line-height: 16px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.gt-key-h:first-child { margin-top: 0; }
+.gt-key-row { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 18px; font-weight: 700; color: var(--ink); }
+.gt-key-row i { flex: none; display: inline-block; width: 22px; height: 12px; border-radius: 3px; }
+.gt-key .k-tone { background: var(--k-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k-ink) 35%, transparent); }
+.gt-key .k-warn { --k-bg: var(--warn-bg-2); --k-ink: var(--warn-ink); }
+.gt-key .k-info { --k-bg: var(--info-bg-2); --k-ink: var(--info-ink); }
+.gt-key .k-pp { --k-bg: var(--pp-bg-2); --k-ink: var(--pp-ink); }
+.gt-key .k-ok { --k-bg: var(--ok-bg-2); --k-ink: var(--ok-ink); }
+.gt-key .k-pitch { --k-bg: #c9f5f2; --k-ink: #00807f; background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255,255,255,.7) 4px 6px); }
+.gt-key .k-div { background: var(--surface); box-shadow: inset 3px 0 0 var(--ink-2), inset 0 0 0 1px var(--line); }
+.gt-key .k-plan { border: 1.5px dashed var(--ink-2); }
+.gt-key .k-over { background: var(--danger-bg-2) repeating-linear-gradient(135deg, transparent 0 3px, rgba(255,255,255,.6) 3px 5px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-ink) 35%, transparent); }
+.gt-key .k-drop { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.gt-key .k-due { width: 10px; height: 10px; margin: 0 6px; border-radius: 2px; background: var(--ink); transform: rotate(45deg); }
+.gt-key .k-est { width: 0; height: 16px; margin: 0 10px; border-radius: 0; border-left: 2px dashed var(--info); }
+.gt-key .k-today { width: 2px; height: 16px; margin: 0 10px; border-radius: 0; background: var(--p-orange); }
