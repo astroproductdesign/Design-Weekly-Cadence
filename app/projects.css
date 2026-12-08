@@ -775,6 +775,11 @@
 .xp .drop-note-cell { max-width: 320px; white-space: normal; }
 .xp .drop-chip { display: inline-block; font-size: 12px; font-weight: 800; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; margin-right: 4px; }
 .xp .drop-meta { display: block; margin-top: 4px; }
+/* Pitch won / lost: the reason dialog and where the reason shows. */
+.btn-ok { background: var(--ok-ink); color: #fff; }
+.btn-ok:hover { background: color-mix(in srgb, var(--ok-ink) 85%, #000); }
+.xp .oc-count { justify-self: end; margin-top: -4px; font-size: 12px; }
+.xp .oc-none { color: var(--muted); font-style: italic; }
 .xp .drop-stopped { display: flex; align-items: center; gap: 6px; }
 .task-link.dropped { background: var(--sunken); color: var(--muted); }
 .task-link.dropped:hover { background: var(--line-soft); }

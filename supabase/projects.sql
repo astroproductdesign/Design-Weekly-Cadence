@@ -42,6 +42,10 @@ alter table ai_projects add column if not exists dropped_at timestamptz;
 alter table ai_projects add column if not exists dropped_by uuid;
 alter table ai_projects add column if not exists drop_reason text;
 alter table ai_projects add column if not exists drop_note text;
+-- Why a pitch was won or lost (added later; safe to run again).
+alter table ai_projects add column if not exists outcome_note text;
+alter table ai_projects add column if not exists outcome_by uuid;
+alter table ai_projects add column if not exists outcome_at timestamptz;
 create unique index if not exists ai_projects_code_key on ai_projects (code);
 create unique index if not exists ai_projects_source_key on ai_projects (source_id);
 

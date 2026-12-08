@@ -147,6 +147,10 @@ export function trackerToRows(data: TrackerProject[], db: DB, prefix = "PROJ-"):
       dropped_by: before?.dropped_by ?? null,
       drop_reason: before?.drop_reason ?? null,
       drop_note: before?.drop_note ?? null,
+      // Won / lost reasons are only entered here; keep them.
+      outcome_note: before?.outcome_note ?? null,
+      outcome_by: before?.outcome_by ?? null,
+      outcome_at: before?.outcome_at ?? null,
       created_at: t.created_at,
       updated_at: now,
       created_by: before?.created_by ?? null,

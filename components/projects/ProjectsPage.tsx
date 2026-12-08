@@ -281,7 +281,7 @@ export function ProjectsPage() {
       </section>
 
       {open && (open.startsWith("new") || db.ai_projects[open]) && (
-        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => move(db.ai_projects[open], to)} onReason={() => setReason(open)} onDrop={() => setDropping(open)} onRestore={(to) => restore(db.ai_projects[open], to)} />
+        <ProjectDrawer key={open} d={d} id={open} onClose={() => setOpen(null)} onOpen={setOpen} onMove={(to) => move(db.ai_projects[open], to)} onReason={() => setReason(open)} onDrop={() => setDropping(open)} onRestore={(to) => restore(db.ai_projects[open], to)} onOutcome={() => setHandover({ id: open, from: "", to: "", gate: false, outcome: true, edit: true })} />
       )}
       {handover && <HandoverDialog d={d} h={handover} onClose={() => setHandover(null)} />}
       {reason && db.ai_projects[reason] && <ReasonDialog p={db.ai_projects[reason]} onClose={() => setReason(null)} />}

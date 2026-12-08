@@ -148,7 +148,7 @@ export async function postEvent(admin: SupabaseClient, type: "move" | "new" | "p
     if (!p || p.kind !== "pitch" || !isPitchOutcome(c, p.pitch_stage) || sent.pitch?.[id] === p.pitch_stage) return "skipped";
     if (!cfg.events.pitch) return "off";
     const won = p.pitch_stage === pitchWon(c);
-    embed = { title: `Pitch ${won ? "won" : "lost"} · ${head(p)}`, url: link(origin, p), color: won ? COLOR.won : COLOR.lost, fields: [field("Led by", names(assignees(db, p)))] };
+    embed = { title: `Pitch ${won ? "won" : "lost"} · ${head(p)}`, url: link(origin, p), color: won ? COLOR.won : COLOR.lost, fields: [field("Led by", names(assignees(db, p))), ...(p.outcome_note ? [field("Why", p.outcome_note.slice(0, 300))] : [])] };
     sent.pitch = { ...(sent.pitch ?? {}), [id]: p.pitch_stage! };
   }
 
