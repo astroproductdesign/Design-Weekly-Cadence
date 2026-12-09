@@ -94,12 +94,12 @@ export function restoreProject(p: AiProject) {
  * Change a pitch's stage. Won or Lost needs the reason (the dialog asks for it);
  * moving back to an open stage clears it, since the pitch is undecided again.
  */
-export function setPitchStage(p: AiProject, stage: string, note?: string) {
+export function setPitchStage(p: AiProject, stage: string, note?: string, tags?: string[]) {
   const outcome = isPitchOutcome(aiConfig(db()), stage);
   const why = outcome
-    ? { outcome_note: note?.trim() || null, outcome_by: getCurrentPersonId(), outcome_at: new Date().toISOString() }
-    : p.outcome_note || p.outcome_at
-      ? { outcome_note: null, outcome_by: null, outcome_at: null }
+    ? { outcome_note: note?.trim() || null, outcome_by: getCurrentPersonId(), outcome_at: new Date().toISOString(), ...(tags?.length ? { outcome_tags: tags } : p.outcome_tags?.length ? { outcome_tags: null } : {}) }
+    : p.outcome_note || p.outcome_at || p.outcome_tags?.length
+      ? { outcome_note: null, outcome_by: null, outcome_at: null, ...(p.outcome_tags?.length ? { outcome_tags: null } : {}) }
       : {};
   patchRow("ai_projects", p.id, { pitch_stage: stage, ...why });
   if (stage !== p.pitch_stage && outcome) notifyDiscord("pitch", p.id);
@@ -109,8 +109,8 @@ export function setPitchStage(p: AiProject, stage: string, note?: string) {
  * Add or change the reason on a pitch that's already won or lost. Keeps
  * outcome_at as it is: that's the day it was decided (the Gantt ends the bar there).
  */
-export function setOutcomeNote(p: AiProject, note: string) {
-  patchRow("ai_projects", p.id, { outcome_note: note.trim() || null, outcome_by: getCurrentPersonId() });
+export function setOutcomeNote(p: AiProject, note: string, tags: string[]) {
+  patchRow("ai_projects", p.id, { outcome_note: note.trim() || null, outcome_by: getCurrentPersonId(), ...(tags.length || p.outcome_tags?.length ? { outcome_tags: tags.length ? tags : null } : {}) });
 }
 
 export function setStuckNote(p: AiProject, note: string | null) {

@@ -12,7 +12,7 @@ import { setUI } from "@/lib/ui-store";
 import { showToast } from "../Toaster";
 import { ImageStrip } from "../Images";
 import { RichText } from "../RichText";
-import { Avatar, ColIcon, DueChip, firstName, Logo, pc, SizeDots } from "../ui";
+import { Avatar, ColIcon, cx, DueChip, firstName, Logo, pc, SizeDots } from "../ui";
 import { MultiSelect } from "../fields";
 import { EMOJI } from "./Card";
 import { ActionEdit, ActionItems, AgendaItem, DateForm } from "./Side";
@@ -77,7 +77,19 @@ function TaskColumn({ col, cards, tasks }: { col: Col; cards: BoardCard[]; tasks
       {groups.length === 0 && <p className="pt-empty">{COL_META[col].empty}</p>}
       {groups.map((g) => (
         <section className="pt-task" key={g.id}>
-          <h3>{tasks[g.id]?.title}</h3>
+          <h3>
+            {tasks[g.id]?.title}
+            {(() => {
+              // The KULT project it's linked to, as on the board (display only while presenting).
+              const ap = db.ai_projects[db.tasks[g.id]?.ai_project_id ?? ""];
+              return ap ? (
+                <span className={cx("task-link", ap.dropped_at && "dropped")} title={`Linked to ${ap.code} · ${ap.title}${ap.dropped_at ? " (dropped)" : ""}`}>
+                  {ap.code}
+                  {ap.dropped_at ? " · Dropped" : ""}
+                </span>
+              ) : null;
+            })()}
+          </h3>
           <ul>
             {g.cards.map(({ u }) => {
               const help = u.help_from_person_id ? db.people[u.help_from_person_id]?.name : u.help_from_text;

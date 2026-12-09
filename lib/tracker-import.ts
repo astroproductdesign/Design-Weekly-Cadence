@@ -151,6 +151,7 @@ export function trackerToRows(data: TrackerProject[], db: DB, prefix = "PROJ-"):
       outcome_note: before?.outcome_note ?? null,
       outcome_by: before?.outcome_by ?? null,
       outcome_at: before?.outcome_at ?? null,
+      outcome_tags: before?.outcome_tags ?? null,
       created_at: t.created_at,
       updated_at: now,
       created_by: before?.created_by ?? null,

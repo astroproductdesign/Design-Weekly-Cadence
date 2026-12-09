@@ -19,6 +19,8 @@ import {
   inRange,
   klDay,
   isPitchOutcome,
+  LOST_REASONS,
+  WON_REASONS,
   lastStage,
   pitchWon,
   mainPackage,
@@ -520,11 +522,25 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
     const k = klDay(at(p)).slice(0, 7);
     groups.set(k, [...(groups.get(k) ?? []), p]);
   }
-  const decided = all.filter((p) => p.kind === "pitch" && isPitchOutcome(c, p.pitch_stage)).sort((a, b) => ms(b.created_at) - ms(a.created_at));
+  // Pitch outcomes follow the same filters, by the day each was decided (or added, when that wasn't recorded).
+  const decidedIn = (f: string, t: string) =>
+    all
+      .filter((p) => p.kind === "pitch" && isPitchOutcome(c, p.pitch_stage) && (!type || mainPackage(c, p) === type) && inRange(klDay(ms(p.outcome_at ?? p.created_at)), f, t))
+      .sort((a, b) => ms(b.outcome_at ?? b.created_at) - ms(a.outcome_at ?? a.created_at));
+  const decided = decidedIn(from, to);
   const won = decided.filter((p) => p.pitch_stage === pitchWon(c)).length;
+  const prev = previousPeriod(period);
+  const before = prev ? decidedIn(prev.from, prev.to) : [];
+  const tagTally = (list: AiProject[], order: string[]) => {
+    const m = new Map<string, number>();
+    for (const p of list) for (const t of p.outcome_tags ?? []) m.set(t, (m.get(t) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]));
+  };
+  const wonBy = tagTally(decided.filter((p) => p.pitch_stage === pitchWon(c)), WON_REASONS);
+  const lostBy = tagTally(decided.filter((p) => p.pitch_stage !== pitchWon(c)), LOST_REASONS);
   // Dropped part-way, matching the same filters (by the day it was dropped).
   const drops = droppedProjects(db).filter((p) => (!type || mainPackage(c, p) === type) && inRange(klDay(ms(p.dropped_at)), from, to));
-  const droppedPitches = droppedProjects(db).filter((p) => p.kind === "pitch");
+  const droppedPitches = droppedProjects(db).filter((p) => p.kind === "pitch" && (!type || mainPackage(c, p) === type) && inRange(klDay(ms(p.dropped_at)), from, to));
   const daysIn = (p: AiProject) => Math.max(0, Math.round((ms(p.dropped_at) - ms(p.created_at)) / DAY));
   const tally = (key: (p: AiProject) => string, order: string[]) => {
     const m = new Map<string, number>();
@@ -538,9 +554,9 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
       ["Delivered", "ID", "Title", "Package", "Weight"],
       ...deliv.map((p) => [klDay(at(p)), p.code, p.title, mainPackage(c, p), weight(c, p)]),
       [],
-      ["Pitch", "Title", "Package", "Outcome", "Reason", ...(d.seeMoney ? ["Baseline cost"] : [])],
-      ...decided.map((p) => [p.code, p.title, mainPackage(c, p), p.pitch_stage, p.outcome_note ?? "", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
-      ...droppedPitches.map((p) => [p.code, p.title, mainPackage(c, p), "Dropped", p.drop_note ?? "", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+      ["Pitch", "Title", "Package", "Outcome", "Reasons", "Note", ...(d.seeMoney ? ["Baseline cost"] : [])],
+      ...decided.map((p) => [p.code, p.title, mainPackage(c, p), p.pitch_stage, (p.outcome_tags ?? []).join("; "), p.outcome_note ?? "", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
+      ...droppedPitches.map((p) => [p.code, p.title, mainPackage(c, p), "Dropped", p.drop_reason ?? "", p.drop_note ?? "", ...(d.seeMoney ? [cost(d.money, p)] : [])]),
       [],
       ["Dropped", "ID", "Title", "Kind", "Package", "Dropped from", "Reason", "What happened", "Days in"],
       ...drops.map((p) => [klDay(ms(p.dropped_at)), p.code, p.title, p.kind, mainPackage(c, p), droppedFrom(p), p.drop_reason ?? "", p.drop_note ?? "", daysIn(p)]),
@@ -705,6 +721,13 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
       )}
       <h2 className="section-title">Pitch outcomes</h2>
       <div className="stack-16">
+        <PitchSummary period={period} prev={prev} decided={decided} before={before} won={won} wonBy={wonBy} lostBy={lostBy} wonStage={pitchWon(c)} />
+        {(wonBy.length > 0 || lostBy.length > 0) && (
+          <div className="chart-grid two">
+            <BarChart title="Reasons we won" desc="Won pitches, by the reasons ticked. One pitch can have several." horizontal tableHead="Reason" labels={wonBy.map(([r]) => r)} series={[{ label: "Won", values: wonBy.map(([, n]) => n), color: "#00C26E" }]} />
+            <BarChart title="Reasons we lost" desc="Lost pitches, by the reasons ticked. One pitch can have several." horizontal tableHead="Reason" labels={lostBy.map(([r]) => r)} series={[{ label: "Lost", values: lostBy.map(([, n]) => n), color: "#FD3343" }]} />
+          </div>
+        )}
         <div className="c-stats">
           <div className="c-stat">
             <span className="c-stat-label">Win rate</span>
@@ -738,7 +761,8 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
                 <th>Title</th>
                 <th>Package</th>
                 <th>Outcome</th>
-                <th>Reason</th>
+                <th>Reasons</th>
+                <th>Note</th>
                 {d.seeMoney && <th style={{ textAlign: "right" }}>Baseline cost</th>}
               </tr>
             </thead>
@@ -751,7 +775,18 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
                   </td>
                   <td>{mainPackage(c, p)}</td>
                   <td>{p.pitch_stage === pitchWon(c) ? <span className="mg good">✓ Won</span> : <span className="mg bad">✗ Lost</span>}</td>
-                  <td className="drop-note-cell">{p.outcome_note || <span className="oc-none">No reason recorded</span>}</td>
+                  <td className="drop-note-cell">
+                    {p.outcome_tags?.length ? (
+                      p.outcome_tags.map((t) => (
+                        <span key={t} className="drop-chip">
+                          {t}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="oc-none">No reason tag</span>
+                    )}
+                  </td>
+                  <td className="drop-note-cell">{p.outcome_note || <span className="oc-none">No note</span>}</td>
                   {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
                 </tr>
               ))}
@@ -763,8 +798,9 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
                   </td>
                   <td>{mainPackage(c, p)}</td>
                   <td>
-                    <span className="meta">Dropped · {p.drop_reason}</span>
+                    <span className="meta">Dropped</span>
                   </td>
+                  <td className="drop-note-cell">{p.drop_reason && <span className="drop-chip">{p.drop_reason}</span>}</td>
                   <td className="drop-note-cell">{p.drop_note}</td>
                   {d.seeMoney && <td style={{ textAlign: "right" }}>{rm(cost(d.money, p))}</td>}
                 </tr>
@@ -774,6 +810,95 @@ function History({ d, open: openProject }: { d: ProjectData; open: (id: string) 
         </div>
       </div>
     </>
+  );
+}
+
+/** The period just before: last year, last quarter, or the same number of days before. None for "all time". */
+function previousPeriod(p: Period): Period | null {
+  if (p.kind === "all" || !p.from || !p.to) return null;
+  const y = Number(p.from.slice(0, 4));
+  if (p.kind === "year") return yearPeriod(y - 1);
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const a = Date.parse(`${p.from}T00:00:00Z`);
+  const b = Date.parse(`${p.to}T00:00:00Z`);
+  if (p.kind === "quarter") {
+    const m = Number(p.from.slice(5, 7)) - 1;
+    const start = Date.UTC(y, m - 3, 1);
+    return { kind: "quarter", from: day(start), to: day(Date.UTC(y, m, 0)) };
+  }
+  const len = b - a + DAY;
+  return { kind: "dates", from: day(a - len), to: day(b - len) };
+}
+
+/** A plain-words summary of pitch outcomes for the filters, built from the reason tags (no AI). */
+function PitchSummary({
+  period,
+  prev,
+  decided,
+  before,
+  won,
+  wonBy,
+  lostBy,
+  wonStage,
+}: {
+  period: Period;
+  prev: Period | null;
+  decided: AiProject[];
+  before: AiProject[];
+  won: number;
+  wonBy: [string, number][];
+  lostBy: [string, number][];
+  wonStage: string;
+}) {
+  const when = period.kind === "all" ? "across all pitches" : `in ${periodLabel(period)}`;
+  const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
+  const rate = pct(won, decided.length);
+  const wonBefore = before.filter((p) => p.pitch_stage === wonStage).length;
+  const rateBefore = pct(wonBefore, before.length);
+  const untagged = decided.filter((p) => !p.outcome_tags?.length).length;
+  const top = (list: [string, number][]) =>
+    list.slice(0, 2).map(([t, n], i) => (
+      <span key={t}>
+        {i > 0 && " and "}
+        <b>
+          {t} ({n})
+        </b>
+      </span>
+    ));
+  const lost = decided.length - won;
+  return (
+    <div className="c-banner c-banner-neutral pitch-summary" role="status">
+      <div className="body">
+        <p className="message">
+          <b>Summary · {period.kind === "all" ? "All time" : periodLabel(period)}.</b>{" "}
+          {!decided.length ? (
+            `No pitches were won or lost ${when}.`
+          ) : (
+            <>
+              {won} of {decided.length} pitch{decided.length === 1 ? "" : "es"} won ({rate}%) {when}
+              {prev && before.length > 0 ? (
+                <>
+                  , {rate > rateBefore ? <span className="mg good">up from {rateBefore}%</span> : rate < rateBefore ? <span className="mg bad">down from {rateBefore}%</span> : `the same as`} {rate === rateBefore ? `${rateBefore}%` : ""} in {periodLabel(prev)}.
+                </>
+              ) : (
+                "."
+              )}
+            </>
+          )}
+        </p>
+        {decided.length > 0 && (
+          <p className="message">
+            {won > 0 && (wonBy.length ? <>Won mostly for {top(wonBy)}. </> : "Wins have no reason tags yet. ")}
+            {lost > 0 && (lostBy.length ? <>Lost mostly to {top(lostBy)}.</> : "Losses have no reason tags yet.")}
+          </p>
+        )}
+        {untagged > 0 && decided.length > 0 && (
+          <p className="meta">
+            {untagged} decided pitch{untagged === 1 ? " has" : "es have"} no reason tag yet; add {untagged === 1 ? "it" : "them"} with Edit reason in the pitch&apos;s panel.
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -102,6 +102,8 @@ export type AiProject = Audit & {
   drop_note?: string | null;
   /** Pitches only: why it was won or lost, who said so and when. Null while the pitch is open. */
   outcome_note?: string | null;
+  /** Pitches only: the reasons ticked when it was won or lost (see WON_REASONS / LOST_REASONS). */
+  outcome_tags?: string[] | null;
   outcome_by?: string | null;
   outcome_at?: string | null;
 };
