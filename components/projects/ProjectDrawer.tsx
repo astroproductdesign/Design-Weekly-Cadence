@@ -208,12 +208,17 @@ function ProjectView({
     // Won or lost: why, who said so and when.
     const won = p.pitch_stage === pitchWon(c);
     const by = p.outcome_by ? db.people[p.outcome_by]?.name.split(" ")[0] : null;
-    banner = p.outcome_note
+    banner = p.outcome_note || p.outcome_tags?.length
       ? {
           tone: won ? "success" : "danger",
           title: won ? "Won" : "Lost",
           body: (
             <>
+              {p.outcome_tags?.map((t) => (
+                <span key={t} className="drop-chip">
+                  {t}
+                </span>
+              ))}{" "}
               {p.outcome_note}
               <span className="meta drop-meta">{[by, p.outcome_at ? fmtDay(ms(p.outcome_at), true) : null].filter(Boolean).join(" · ")}</span>
             </>

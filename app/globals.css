@@ -610,6 +610,9 @@ textarea.field:focus { padding: 7px 9px; }
 /* One card per task; the people's lines are a list inside it. */
 .pt-task { background: var(--surface); border-radius: var(--r-md); border: 1px solid var(--line-soft); box-shadow: var(--sh-1); padding: 14px 18px 6px; }
 .pt-task h3 { font-size: 17px; line-height: 24px; font-weight: 800; text-wrap: balance; overflow-wrap: anywhere; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.pt-task h3 .task-link { display: inline-block; margin-left: 8px; vertical-align: 2px; font-size: 11px; line-height: 18px; }
+.pt-task h3 .task-link:hover { background: var(--info-bg); }
+.pt-task h3 .task-link.dropped:hover { background: var(--sunken); }
 .pt-task ul { list-style: none; margin: 0; padding: 0; }
 .pt-task li { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
 .pt-task li:last-child { border-bottom: 0; }

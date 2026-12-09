@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, LinkSimple, X } from "@phosphor-icons/react";
 import { createProject, dropProject, linkTask, moveProject, setOutcomeNote, setPitchStage, setStuckNote, updateProject } from "@/lib/project-actions";
-import { cost, firstStage, isGate, isPitchOutcome, lastStage, minPrice, nextCode, pitchOpen, pitchWon, pkg, rm, stageNames, weight } from "@/lib/projects";
+import { cost, firstStage, isGate, isPitchOutcome, LOST_REASONS, lastStage, minPrice, nextCode, outcomeNeedsNote, pitchOpen, pitchWon, pkg, rm, stageNames, weight, WON_REASONS } from "@/lib/projects";
 import { activePeople } from "@/lib/queries";
 import { useStore } from "@/lib/store";
 import type { AiProject, ProjectKind } from "@/lib/types";
@@ -81,16 +81,23 @@ export function HandoverDialog({ d, h, onClose }: { d: ProjectData; h: Handover;
 }
 
 /**
- * Why a pitch was won or lost. Required: asked on every move into Won or Lost,
- * and when adding or editing the reason later (no `to`).
+ * Why a pitch was won or lost: tick any reasons, plus a note. Asked on every
+ * move into Won or Lost, and when editing it later (no `to`). The note is
+ * optional once a listed reason is ticked; "Other" alone still needs one.
  */
 export function OutcomeDialog({ d, p, to, onClose }: { d: ProjectData; p: AiProject; to?: string; onClose: () => void }) {
   const stage = to ?? p.pitch_stage ?? "";
   const won = stage === pitchWon(d.c);
   const editing = !to;
   const [note, setNote] = useState(editing ? (p.outcome_note ?? "") : "");
+  const [tags, setTags] = useState<string[]>(editing ? (p.outcome_tags ?? []) : []);
   const ref = useDialog(onClose);
-  const ok = !!note.trim();
+  // Reasons removed from the list since stay ticked on pitches that have them.
+  const list = won ? WON_REASONS : LOST_REASONS;
+  const options = [...list, ...tags.filter((t) => !list.includes(t))];
+  const needNote = outcomeNeedsNote(tags);
+  const ok = !needNote || !!note.trim();
+  const toggle = (t: string) => setTags((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]));
   return (
     <div className="dlg-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
@@ -102,11 +109,13 @@ export function OutcomeDialog({ d, p, to, onClose }: { d: ProjectData; p: AiProj
         onSubmit={(e) => {
           e.preventDefault();
           if (!ok) return;
+          // Keep ticks in list order.
+          const picked = options.filter((t) => tags.includes(t));
           if (editing) {
-            setOutcomeNote(p, note);
+            setOutcomeNote(p, note, picked);
             showToast("Reason saved.");
           } else {
-            setPitchStage(p, stage, note);
+            setPitchStage(p, stage, note, picked);
             if (won) confetti(innerWidth / 2, innerHeight / 3);
             showToast(`${p.code} marked as ${stage.toLowerCase()}.`);
           }
@@ -118,9 +127,19 @@ export function OutcomeDialog({ d, p, to, onClose }: { d: ProjectData; p: AiProj
           {p.code} {p.title}
         </h3>
         {!editing && <p className="meta">It&apos;s in {p.pitch_stage}. {won ? "Won" : "Lost"} pitches count towards the win rate.</p>}
+        <fieldset className="xf drop-why">
+          <legend>Why did we {won ? "win" : "lose"} it? (pick any)</legend>
+          <div className="drop-opts" role="group" aria-label="Reasons">
+            {options.map((t) => (
+              <button key={t} type="button" role="checkbox" className="pp" aria-checked={tags.includes(t)} onClick={() => toggle(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+        </fieldset>
         <label className="xf">
           <span>
-            Why did we {won ? "win" : "lose"} it? <span className="req">*</span>
+            What happened {needNote ? <span className="req">*</span> : <span className="meta">(optional)</span>}
           </span>
           <textarea
             rows={3}
@@ -128,10 +147,13 @@ export function OutcomeDialog({ d, p, to, onClose }: { d: ProjectData; p: AiProj
             maxLength={500}
             onChange={(e) => setNote(e.target.value)}
             placeholder={won ? "e.g. Client loved the animated route; we came in under their budget." : "e.g. Client went with an in-house team; our timeline was longer."}
-            required
+            required={needNote}
           />
         </label>
-        <span className="meta oc-count">{note.length} / 500</span>
+        <span className="meta oc-count" aria-live="polite">
+          {!ok ? (tags.length ? "\u201cOther\u201d needs a short note. " : "Tick a reason, or say what happened. ") : ""}
+          {note.length} / 500
+        </span>
         <div className="dlg-acts">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel

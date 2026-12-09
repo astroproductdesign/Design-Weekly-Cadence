@@ -406,6 +406,12 @@ export function nextCode(db: DB, prefix: string) {
 // Pitch stages: any number of open stages, then the two outcomes (won, lost) last.
 export const pitchOpen = (c: AiConfig) => c.pitchStages.slice(0, -2);
 
+/** Reasons offered when a pitch is won or lost (tick any). "Other" on its own still needs a note. Change here. */
+export const WON_REASONS = ["Strong creative idea", "Fits their budget", "Fast turnaround", "AI / innovation edge", "Past work with us", "Strong strategy / insight", "Other"];
+export const LOST_REASONS = ["Over their budget", "Client went in-house", "Went with another agency", "Timeline too long", "Creative didn't land", "Brief changed or cancelled", "No decision / went quiet", "Not keen on AI", "Other"];
+/** A note is needed unless a listed reason (not just "Other") is ticked. */
+export const outcomeNeedsNote = (tags: string[]) => !tags.some((t) => t !== "Other");
+
 /** A stage's colour on the board: before the first approval stage orange, approval stages blue, after them purple, delivery green; pitches orange until won (green) or lost (red). */
 export function stageTone(c: AiConfig, s: string, pitch: boolean): "warn" | "info" | "pp" | "ok" | "bad" {
   if (pitch && c.pitchStages.includes(s)) return s === c.pitchStages[c.pitchStages.length - 2] ? "ok" : s === c.pitchStages[c.pitchStages.length - 1] ? "bad" : "warn";
